@@ -173,6 +173,7 @@ the pane.
 | --- | --- |
 | `/radar` | Open (or focus) the pane and refresh it |
 | `/radar name` | Print this session's peer name and copy it |
+| `/radar rename` | Rename this session to `<folder>-<number>` (two digits), a number no other session uses |
 | `/radar peers` | Print the live sessions, grouped by project, with their titles |
 | `/radar inbox` | Print the latest messages and mark them read |
 | `/radar send <name> <text>` | Send a message to another session without asking the model |

@@ -292,6 +292,7 @@ test('an unreadable transcript does not stop the scan, and a ledger title wins',
   on('command.register', () => ({ value: { command: 'radar' } }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SELF_ID }))
   on('session.cwd', () => ({ value: '/work/webshop' }))
@@ -492,6 +493,7 @@ test('the first edit of a file a busy peer just edited is refused once, the repe
   on('command.register', () => ({ value: { command: 'radar' } }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SELF_ID }))
   on('session.cwd', () => ({ value: '/work/webshop' }))
@@ -606,4 +608,40 @@ test('a session waiting for permission is shown and announced, then cleared when
   await $.tool.call({ tool: 'Edit', file_path: '/work/webshop/a.ts', old_string: 'a', new_string: 'b' })
   await clock.settle()
   expect(JSON.parse(files.get(mineAt) ?? '{}').waiting).toBe(null)
+})
+
+test('/radar rename runs the host rename with the folder name and a free number', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const renamed: string[] = []
+  on('command.register', () => ({ value: { command: 'radar' } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.log', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: SELF_ID }))
+  on('session.cwd', () => ({ value: '/work/webshop' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? HOME : undefined }))
+  on('fs.exists', () => ({ value: false }))
+  on('fs.write', () => ({ value: undefined }))
+  on('tool.call', { tool: 'ListAgents' }, () => ({ result: { listing: LISTING } }))
+  on('tool.call', () => ({ result: {} }))
+  on('command.run', { command: 'rename' }, (_, e) => {
+    renamed.push(e.args)
+
+    return { text: 'ok' }
+  })
+
+  await $.session.start({ cwd: '/work/webshop', surface: 'vscode', isInteractive: true })
+  await clock.settle()
+
+  const ran = await $.command.run({ command: 'radar', args: 'rename' })
+  await clock.advance(1_000)
+  await clock.settle()
+
+  expect(renamed).toHaveLength(1)
+  expect(renamed[0]).toMatch(/^webshop-\d\d$/)
+  expect(['webshop-04', 'webshop-6d']).not.toContain(renamed[0])
+  expect(ran.text).toBe(`Renaming this session to ${renamed[0]}…`)
 })

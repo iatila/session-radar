@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { groupPeers, parseListing, statusLine, titleFromTranscript } from '../hooks/register'
+import { groupPeers, parseListing, pickSessionName, statusLine, titleFromTranscript } from '../hooks/register'
 
 const LISTING = [
   'This session is webshop-04 [a1b2c3] — the name other sessions use to message it (it is not listed below; a message to it would be a message to yourself).',
@@ -222,4 +222,13 @@ test('the pane shows tab titles grouped by project, on every surface', async ($,
     expect(await ui.find({ type: 'Text', text: /blog-58/ })).toBeTruthy()
     await ui.unmount()
   }
+})
+
+test('a new session name is the folder plus a number nobody uses', () => {
+  const taken = Array.from({ length: 89 }, (_, i) => `Mopay-${10 + i}`)
+
+  expect(pickSessionName('Mopay', taken, () => 0)).toBe('mopay-99')
+  expect(pickSessionName('My App_v2', [], () => 0)).toBe('my-app-v2-10')
+  expect(pickSessionName('!!!', ['session-10'], () => 0)).toBe('session-11')
+  expect(pickSessionName('mopay', [...taken, 'mopay-99'], () => 0.999)).toBe('mopay-999')
 })

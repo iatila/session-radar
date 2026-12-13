@@ -47,6 +47,8 @@ const REFRESH_MIN_GAP_MS = 15_000
 const WATCH_EVERY_MS = 10_000
 const LEDGER_DIR = 'session-radar/ledger'
 const INBOX_SHOWN = 5
+// The host refuses /rename from inside a command hook, so it runs once this one has answered.
+const RENAME_DELAY_MS = 500
 const NOTIFY_TITLE = 'Session radar'
 const TITLE_RECHECK_MS = 5 * 60_000
 // $.fs.read refuses files over 4 MiB; a larger transcript is skipped.
@@ -399,6 +401,28 @@ const basename = (path: string): string =>
   path.split(/[\\/]/).filter(Boolean).pop() ?? path
 
 const projectOf = (name: string): string => name.replace(/-[0-9a-f]{2}$/i, '')
+
+const NAME_NUMBER_RANGES: readonly (readonly [number, number])[] = [
+  [10, 99],
+  [100, 999],
+]
+
+export const pickSessionName = (
+  project: string,
+  taken: Iterable<string>,
+  random: () => number,
+): string => {
+  const used = new Set([...taken].map(n => n.toLowerCase()))
+  const slug = project.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'session'
+  for (const [low, high] of NAME_NUMBER_RANGES) {
+    const free = Array.from({ length: high - low + 1 }, (_, i) => `${slug}-${low + i}`).filter(
+      n => !used.has(n),
+    )
+    const pick = free[Math.floor(random() * free.length)]
+    if (pick !== undefined) return pick
+  }
+  throw new Error(`every ${slug}-NNN name is taken`)
+}
 
 // Claude Code keeps each transcript under projects/<cwd with every
 // non-alphanumeric character turned into "-">/<sessionId>.jsonl.
@@ -965,6 +989,12 @@ async function sendMessage(
   if (sent.isDelivered) await update($, compose, () => null)
 }
 
+async function renameSession($: EngineInterface, name: string): Promise<void> {
+  const ran = await $.command.run({ command: 'rename', args: name })
+  $.ui.toast(ran.text ?? `Session renamed to ${name}`)
+  await refreshAll($, true)
+}
+
 async function markRead($: EngineInterface, list: InboxItem[]): Promise<void> {
   await update($, inboxSeenAt, () => Math.max(0, ...list.map(m => m.at)))
   await refreshStatus($)
@@ -1250,6 +1280,21 @@ export const register: Register = (on, options) => {
       return {
         text: `This session is ${who.name}${who.ref ? ` [${who.ref}]` : ''}. Other sessions message it with SendMessage to "${who.name}".`,
       }
+    }
+
+    if (verb === 'rename') {
+      await refreshDirectory($, true)
+      const root = await configRoot($)
+      const { peers } = await read($, directory)
+      const registry = root === null ? [] : await readRegistry($, root)
+      const name = pickSessionName(
+        basename(await $.session.cwd()),
+        [...peers.map(p => p.name), ...registry.map(r => r.name)],
+        Math.random,
+      )
+      $.clock.after(RENAME_DELAY_MS, () => background($, 'rename', renameSession($, name)))
+
+      return { text: `Renaming this session to ${name}…` }
     }
 
     if (verb === 'peers') {

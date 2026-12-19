@@ -39,6 +39,11 @@ feature. If the install rejects the hooks module, check `claude --version`.
 - **Notifications.** When another session finishes, stops on a permission
   question, or sends you a message. Sessions waiting for you are also listed in
   a card at the top of the pane.
+- **Codex.** A mailbox shared with OpenAI Codex on the same computer: write
+  to Codex from the pane or `/radar send codex`, and see its replies in the
+  Inbox within 5 seconds. Codex reads and writes through a small Node CLI.
+  Codex is not woken by a message; it reads its mail on its next turn. See
+  [CODEX_BRIDGE.md](CODEX_BRIDGE.md).
 - **Usage.** Context fill, 5-hour and 7-day rate limits, cost, turns, token mix
   and tool counts for this session, plus spend today and over 7 days across
   sessions.
@@ -63,6 +68,9 @@ the desktop app and the mobile app (Remote Control).
 | `/radar peers` | List live sessions grouped by project |
 | `/radar inbox` | Print the latest messages and mark them read |
 | `/radar send <name> <text>` | Send a message to another session |
+| `/radar send codex <text>` | Leave a message for Codex |
+| `/radar codex inbox` | Print the latest messages from Codex and mark them read |
+| `/radar codex status` | Show the Codex mailbox: unread, last message, not yet read by Codex |
 | `/radar status on` / `off` | Show or hide the status line |
 | `/radar notify on` / `off` | Turn notifications on or off |
 
@@ -94,9 +102,14 @@ Listed in `/config`; changes apply immediately.
   cost, title, the question it waits on, and files edited in the last 30
   minutes. Each session writes only its own file.
 
-The mod makes no model calls and no network requests. The ledger is the only
-thing it writes: no file contents or prompts. Delete `~/.claude/session-radar/`
-at any time; it is rebuilt on the next turn.
+- Messages with Codex are one JSON file each in
+  `~/.claude/session-radar/bridge/messages/`, checked every 5 seconds. The
+  CLI Codex runs is copied to `~/.claude/session-radar/bridge/cli.mjs`.
+
+The mod makes no model calls and no network requests. It writes the ledger,
+the Codex mailbox and its CLI: no file contents or prompts, only messages you
+or an agent send. Delete `~/.claude/session-radar/` at any time; it is rebuilt
+on the next turn, without the messages.
 
 ## Limitations
 
@@ -118,11 +131,15 @@ git clone https://github.com/iatila/session-radar
 cd session-radar
 claude plugin validate .
 claude plugin test .
+node --test tests/cli.test.mjs
 claude --plugin-dir .
 ```
 
 `hooks/register.tsx` is the mod, `hooks/ledger.ts` the pure logic (message
 envelopes, conflicts, spend), `types/index.d.ts` the state types.
+`bridge/protocol.mjs` is the Codex mailbox format, shared by the mod and
+`bridge/cli.mjs`, the CLI Codex runs; `skills/codex` tells the Claude agent
+how to use it.
 
 ## License
 

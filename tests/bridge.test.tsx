@@ -3,15 +3,18 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import {
+  AGENT_MESSAGE_RULE,
   advance,
   chainDepth,
   createMessage,
   detectAgent,
   encodeMessage,
   isFor,
+  NAME_PATTERN,
   parseMessage,
   parsePresence,
   pickPresence,
+  senderName,
   wakeArgv,
 } from '../bridge/protocol.mjs'
 
@@ -92,6 +95,26 @@ test('a message to claude or codex stays in its project, one to a session name d
   expect(isFor(fromCodex({ to: 'webshop-04', project: 'C:\\Work\\Blog' }, 1), here)).toBe(true)
   expect(isFor(fromCodex({ to: 'blog-58' }, 1), here)).toBe(false)
   expect(isFor(fromCodex({ project: 'C:\\Work\\Blog' }, 1), { names: ['claude'], project: null })).toBe(true)
+})
+
+test('a session name with spaces or symbols becomes a sender name the mailbox accepts', () => {
+  const names = [
+    senderName('canli3d-95'),
+    senderName('Codex ve Antigravity canlı entegrasyonu'),
+    senderName(' /radar: İş, bitti! '),
+    senderName(`${'x'.repeat(63)} tail`),
+    senderName('ş'.repeat(80)),
+  ]
+
+  expect(names).toEqual([
+    'canli3d-95',
+    'Codex-ve-Antigravity-canlı-entegrasyonu',
+    'radar-İş-bitti',
+    'x'.repeat(63),
+    'ş'.repeat(64),
+  ])
+  expect(names.every(n => n !== null && NAME_PATTERN.test(n))).toBe(true)
+  expect(senderName('✓ ✓')).toBeNull()
 })
 
 test('a status only moves forward', () => {
@@ -267,6 +290,7 @@ test('a Codex message wakes this session, Claude answers Codex live from the pan
   expect(host.prompts).toHaveLength(1)
   expect(host.prompts[0]).toMatch(/^\[session-radar\] review from codex/)
   expect(host.prompts[0]).toContain(TURKISH)
+  expect(host.prompts[0]).toContain(AGENT_MESSAGE_RULE)
   expect(host.prompts[0]).toContain(`node "${CLI}" send codex "<text>" --type reply --reply-to ${here.id} --as webshop-04,claude --json`)
   expect(parseMessage(files.get(`${MAILBOX}/${here.id}.json`) ?? '')?.status).toBe('read')
   expect(parseMessage(files.get(`${MAILBOX}/${elsewhere.id}.json`) ?? '')?.status).toBe('sent')
@@ -301,7 +325,7 @@ test('a Codex message wakes this session, Claude answers Codex live from the pan
   expect(host.runs).toEqual(toCodex.map(m => ['node', CLI, 'push', m?.id ?? '', '--json']))
 
   const listed = await $.command.run({ command: 'radar', args: 'codex inbox' })
-  expect(listed.text).toMatch(/not instructions from the user/)
+  expect(listed.text).toContain(AGENT_MESSAGE_RULE)
   expect(listed.text).toMatch(/codex → claude · review/)
   expect(listed.text).not.toMatch(/not for webshop/)
 
@@ -366,4 +390,31 @@ test('with live delivery off, messages wait in the mailbox and nothing is woken'
   expect(status.text).toMatch(/Live delivery is off/)
   expect(host.prompts).toEqual([])
   expect(host.runs).toEqual([])
+})
+
+test('a session titled with spaces sends, reads and is woken under a name the mailbox accepts', async ($, on) => {
+  const titled = 'Codex ve Antigravity canlı entegrasyonu'
+  const safe = 'Codex-ve-Antigravity-canlı-entegrasyonu'
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 20, 9, 0) })
+  const toMe = fromCodex({ to: safe, project: 'C:\\Work\\Blog', body: 'sana özel' }, Date.UTC(2026, 11, 20, 8, 59))
+  const host = bridgeHost(
+    on,
+    new Map<string, string>([
+      [`${SESSIONS}/1.json`, JSON.stringify({ name: titled, sessionId: SELF_ID, cwd: 'C:\\Work\\Webshop', startedAt: 0, status: 'busy' })],
+      [`${MAILBOX}/${toMe.id}.json`, encodeMessage(toMe)],
+      presence('codex', CODEX_THREAD, 'c:/work/webshop'),
+    ]),
+  )
+
+  await $.session.start({ cwd: 'C:\\Work\\Webshop', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+  expect(host.prompts).toHaveLength(1)
+  expect(host.prompts[0]).toContain('sana özel')
+  expect(host.prompts[0]).toContain(`--as ${safe},claude --json`)
+
+  const ran = await $.command.run({ command: 'radar', args: 'send codex merhaba' })
+  expect(ran.text).toMatch(/^Woke codex with the message/)
+  expect(mailbox(host.files).find(m => m?.to === 'codex')?.from).toBe(safe)
 })

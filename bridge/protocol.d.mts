@@ -49,7 +49,9 @@ export const NAME_PATTERN: RegExp
 export const THREAD_PATTERN: RegExp
 export const ID_PATTERN: RegExp
 export const MAX_PUSH_CHAIN: number
+export const AGENT_MESSAGE_RULE: string
 
+export function senderName(name: string): string | null
 export function normalizeProject(path: string): string
 export function sameProject(a: string, b: string): boolean
 export function newId(ms: number, random: string): string

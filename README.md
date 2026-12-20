@@ -11,7 +11,8 @@ editing the same file.
 Agents can message each other with `SendMessage`, but only by peer name, and
 nothing on screen shows which tab a peer name belongs to. The pane lists every
 open session by tab title with its peer name underneath, and can send a message
-to any of them.
+to any of them. OpenAI Codex and Google Antigravity on the same computer join
+in through a shared mailbox, and a message wakes the agent it is for.
 
 ## Install
 
@@ -131,6 +132,13 @@ on the next turn, without the messages.
   clipboard tool (PowerShell `Set-Clipboard`, `pbcopy`, `wl-copy` or `xclip`).
   If none works, a toast shows the name.
 - The status line is plain text and cannot be clicked.
+- Codex with only its VS Code extension is not woken while idle: waking a
+  thread needs Codex's daemon, which only the Codex CLI or app can start. The
+  message waits in the thread and runs on its next turn.
+- Antigravity is woken only while the IDE (or `agy`) holding the conversation
+  is open, and after a restart only once its agent has run `inbox` again.
+- Codex and Antigravity are reached once they have run the bridge CLI in that
+  project, which the instructions from `/radar setup` make them do.
 
 ## Develop
 

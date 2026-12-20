@@ -1,6 +1,6 @@
 {
   "name": "session-radar",
   "owner": { "name": "iatila" },
-  "description": "Session radar: peer session names for SendMessage plus context, cost, token and tool stats in a side pane.",
+  "description": "Session radar: peer session names for SendMessage, a live mailbox with OpenAI Codex and Google Antigravity that wakes the agent it writes to, plus context, cost, token and tool stats in a side pane.",
   "plugins": [{ "name": "session-radar", "source": "./" }]
 }

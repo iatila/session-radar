@@ -183,7 +183,9 @@ asking again with every message; `status` shows it.
 
 The mailbox is outside the project folder. In its workspace-write sandbox,
 Codex asks for approval before a `send` or `inbox` writes there, unless the
-mailbox is one of its `writable_roots`, which `setup` adds. Waking
+mailbox is one of its `writable_roots`, which `setup` adds. In read-only
+mode `writable_roots` does not apply: Codex asks for approval before every
+`send` and `inbox`, and a non-interactive `codex exec` refuses them. Waking
 Antigravity from Codex also needs Codex to reach Antigravity's local server,
 which `setup` does not turn on, as it opens the network to every sandboxed
 command:

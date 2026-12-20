@@ -5,7 +5,7 @@ machine, with their usage and cost, and warn you when two of them may be
 editing the same file.
 
 <p align="center">
-  <img src="docs/pane.png" width="380" alt="The session-radar pane in VS Code: a conflict warning, this session, context and rate-limit rings, the open sessions grouped by project, an inbox message, spend and token mix">
+  <img src="docs/pane.png" width="380" alt="The session-radar pane in VS Code: a conflict warning, this session, context and rate-limit rings, Claude, Codex and Antigravity tabs over the open sessions grouped by project, an inbox message, spend and token mix">
 </p>
 
 Agents can message each other with `SendMessage`, but only by peer name, and

@@ -2,7 +2,7 @@
 // (claude plugin test runs the mod's tests, which have no processes or files).
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -10,6 +10,11 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const CLI = fileURLToPath(new URL('../bridge/cli.mjs', import.meta.url))
+const FAKE_WAKE = fileURLToPath(new URL('./fixtures/fake-wake.mjs', import.meta.url))
+const CODEX_THREAD = '019b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d'
+const AGY_CONVERSATION = 'af903c16-6c46-458d-ba30-8ef56d49d3dc'
+const AGENT_ENV = /^(CODEX_|ANTIGRAVITY_|SESSION_RADAR_)/
+const NOT_RESUMED = `Warning: message was queued, but could not resume thread ${CODEX_THREAD}: start a local daemon`
 const TURKISH = 'Merhaba KARAKTERCİ: ğüşıöç İĞÜŞÖÇ — çalışıyor mu?'
 const PARALLEL = 25
 const roots = []
@@ -22,8 +27,44 @@ const sandbox = () => {
   mkdirSync(project)
   mkdirSync(other)
 
-  return { root, project, other, env: { ...process.env, SESSION_RADAR_BRIDGE_DIR: join(root, 'bridge') } }
+  // Hermetic: a test run from inside Codex or Antigravity must not wake the
+  // conversation running it, so their variables are dropped and both agents
+  // are the fake waker.
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !AGENT_ENV.test(k)))
+  const waker = JSON.stringify([process.execPath, FAKE_WAKE])
+  const wakeLog = join(root, 'wake.log')
+
+  return {
+    root,
+    project,
+    other,
+    wakeLog,
+    env: {
+      ...inherited,
+      SESSION_RADAR_BRIDGE_DIR: join(root, 'bridge'),
+      SESSION_RADAR_CODEX: waker,
+      SESSION_RADAR_AGY: waker,
+      FAKE_WAKE_LOG: wakeLog,
+    },
+  }
 }
+
+const calls = box =>
+  existsSync(box.wakeLog) ? readFileSync(box.wakeLog, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []
+const isDaemonStart = call => call.argv.slice(0, 3).join(' ') === 'app-server daemon start'
+const wakes = box => calls(box).filter(call => !isDaemonStart(call))
+const daemonStarts = box => calls(box).filter(isDaemonStart)
+
+const asCodex = box => ({ ...box, env: { ...box.env, CODEX_THREAD_ID: CODEX_THREAD } })
+const asAntigravity = box => ({
+  ...box,
+  env: {
+    ...box.env,
+    ANTIGRAVITY_CONVERSATION_ID: AGY_CONVERSATION,
+    ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:54321',
+    ANTIGRAVITY_CSRF_TOKEN: 'csrf-secret-value',
+  },
+})
 
 after(() => roots.forEach(r => rmSync(r, { recursive: true, force: true })))
 
@@ -144,6 +185,170 @@ test('bad input is refused with an error envelope and nothing written', () => {
   assert.equal(run(box, ['send', 'claude']).code, 2)
   assert.equal(run(box, ['send', 'kötü isim', 'x']).code, 1)
   assert.equal(run(box, ['nope']).code, 2)
-  assert.equal(json(box, ['status']).data.canWakeCodex, false)
+  assert.equal(json(box, ['status']).data.live, true)
   assert.equal(json(box, ['status']).data.messages, 0)
+  assert.equal(run(box, ['push', '../../etc/passwd']).code, 2)
+  assert.equal(json(box, ['push', '20261220-000000000-deadbeef']).code, 1)
+})
+
+test('a Codex conversation that ran the CLI is woken by a message, then answers Claude', () => {
+  const box = sandbox()
+  const codex = asCodex(box)
+
+  const before = json(box, ['send', 'codex', 'Kimse yok mu?', '--as', 'webshop-04'])
+  assert.equal(before.meta.live.state, 'mailbox')
+  assert.match(before.meta.live.detail, /no codex conversation has run this CLI/)
+  assert.equal(wakes(box).length, 0)
+
+  const seen = json(codex, ['inbox'])
+  assert.equal(seen.data.length, 1, 'Codex signs and reads as codex by default')
+  assert.equal(json(box, ['status']).data.agents[0].thread, CODEX_THREAD)
+
+  const asked = json(box, ['send', 'codex', 'Cart.ts için inceleme ğüş', '--as', 'webshop-04', '--type', 'review'])
+  assert.equal(asked.meta.live.state, 'woken')
+  assert.equal(asked.meta.live.thread, CODEX_THREAD)
+  assert.equal(asked.data.status, 'read')
+  const [wake] = wakes(box)
+  assert.deepEqual(wake.argv.slice(0, 3), ['queue', '--thread', CODEX_THREAD])
+  assert.ok(isDaemonStart(calls(box)[0]), 'Codex\'s daemon is started before the message is queued')
+  assert.equal(wake.argv[3], '--message')
+  assert.equal(wake.argv.at(-1), '--resume')
+  assert.match(wake.argv[4], /^\[session-radar\] review from webshop-04/)
+  assert.match(wake.argv[4], /Cart\.ts için inceleme ğüş/)
+  assert.match(wake.argv[4], /not from the user/)
+  assert.match(wake.argv[4], new RegExp(`send webshop-04 "<text>" --type reply --reply-to ${asked.data.id}`))
+  assert.equal(json(codex, ['inbox']).data.length, 0, 'not shown twice')
+
+  const answered = json(codex, ['send', 'webshop-04', 'Baktım', '--type', 'reply', '--reply-to', asked.data.id])
+  assert.equal(answered.data.from, 'codex')
+  assert.equal(answered.meta.live, null, 'Claude sessions get it through the pane')
+  assert.equal(wakes(box).length, 1)
+})
+
+test('Antigravity is woken through agentapi with its own server address, which status never prints', () => {
+  const box = sandbox()
+  const agy = asAntigravity(box)
+
+  const hello = json(agy, ['send', 'claude', 'Orkestratör burada'])
+  assert.equal(hello.data.from, 'antigravity')
+  const status = run(box, ['status', '--json'])
+  assert.doesNotMatch(status.out, /csrf-secret-value/)
+  assert.match(status.out, new RegExp(AGY_CONVERSATION))
+
+  const task = json(asCodex(box), ['send', 'antigravity', 'Rig raporu hazır', '--type', 'done'])
+  assert.equal(task.meta.live.state, 'woken')
+  const [wake] = wakes(box)
+  assert.deepEqual(wake.argv.slice(0, 3), ['agentapi', 'send-message', AGY_CONVERSATION])
+  assert.match(wake.argv[3], /done from codex/)
+  assert.equal(wake.lsAddress, '127.0.0.1:54321')
+  assert.equal(wake.csrfToken, 'csrf-secret-value')
+
+  const elsewhere = json(box, ['send', 'antigravity', 'başka proje'], { cwd: box.other })
+  assert.equal(elsewhere.meta.live.state, 'mailbox', 'only a conversation seen in the same project is woken')
+  assert.equal(json(agy, ['send', 'antigravity', 'kendime']).meta.live.state, 'mailbox')
+  assert.equal(wakes(box).length, 1)
+})
+
+test('a failed wake leaves the message in the mailbox, push retries it, loops and SESSION_RADAR_LIVE=0 stop it', () => {
+  const box = sandbox()
+  json(asCodex(box), ['status'])
+
+  const failing = { ...box, env: { ...box.env, FAKE_WAKE_EXIT: '1' } }
+  const left = json(failing, ['send', 'codex', 'Tekrar dene', '--as', 'webshop-04'])
+  assert.equal(left.meta.live.state, 'mailbox')
+  assert.equal(left.meta.live.detail, 'thread is gone')
+  assert.equal(left.data.status, 'sent')
+
+  const pushed = json(box, ['push', left.data.id])
+  assert.equal(pushed.meta.live.state, 'woken')
+  assert.equal(pushed.data.status, 'read')
+  assert.equal(json(box, ['push', left.data.id]).meta.live.state, 'mailbox', 'pushed once')
+
+  let previous = null
+  for (let i = 0; i < 13; i++) {
+    const sent = json(box, ['send', 'codex', `ping ${i}`, '--as', 'webshop-04', ...(previous ? ['--reply-to', previous] : [])])
+    previous = sent.data.id
+    assert.equal(sent.meta.live.state, i < 12 ? 'woken' : 'mailbox', `reply ${i}`)
+  }
+  assert.match(json(box, ['push', previous]).meta.live.detail, /keep the agents from looping/)
+
+  const notResumed = { ...box, env: { ...box.env, FAKE_WAKE_STDERR: NOT_RESUMED } }
+  const queued = json(notResumed, ['send', 'codex', 'sırada', '--as', 'webshop-04'])
+  assert.equal(queued.meta.live.state, 'queued')
+  assert.match(queued.meta.live.detail, /daemon did not resume it/)
+  assert.equal(queued.data.status, 'read', 'in the conversation, so not shown again by inbox')
+
+  const off = { ...box, env: { ...box.env, SESSION_RADAR_LIVE: '0' } }
+  assert.match(json(off, ['send', 'codex', 'sessiz', '--as', 'webshop-04']).meta.live.detail, /live delivery is off/)
+})
+
+test('with only the IDE extension, Codex is queued, and the failed daemon start is not retried for a day', () => {
+  const box = sandbox()
+  json(asCodex(box), ['status'])
+  const extensionOnly = { ...box, env: { ...box.env, FAKE_DAEMON_EXIT: '1', FAKE_WAKE_STDERR: NOT_RESUMED } }
+
+  const first = json(extensionOnly, ['send', 'codex', 'bir', '--as', 'webshop-04'])
+  assert.equal(first.meta.live.state, 'queued')
+  assert.match(first.meta.live.detail, /only the Codex CLI or app can start/)
+  json(extensionOnly, ['send', 'codex', 'iki', '--as', 'webshop-04'])
+  assert.equal(daemonStarts(box).length, 1, 'the answer is kept')
+  assert.equal(wakes(box).length, 2)
+
+  const status = json(box, ['status'])
+  assert.equal(status.data.codexDaemon.canStart, false)
+  assert.match(status.data.codexDaemon.reason, /no complete local package/)
+  assert.match(run(box, ['status']).out, /Codex daemon: cannot be started here/)
+  assert.deepEqual(
+    readdirSync(join(box.root, 'bridge')).filter(n => n.endsWith('.tmp')),
+    [],
+    'the daemon output file is removed',
+  )
+
+  const optedOut = sandbox()
+  json(asCodex(optedOut), ['status'])
+  json({ ...optedOut, env: { ...optedOut.env, SESSION_RADAR_CODEX_DAEMON: '0' } }, ['send', 'codex', 'üç', '--as', 'webshop-04'])
+  assert.equal(daemonStarts(optedOut).length, 0)
+  assert.equal(wakes(optedOut).length, 1)
+})
+
+test('setup writes the agents\' instructions and the Codex sandbox root once, and --remove restores every file', () => {
+  const box = sandbox()
+  const home = join(box.root, 'home')
+  const codexHome = join(home, '.codex')
+  const geminiHome = join(home, '.gemini')
+  mkdirSync(codexHome, { recursive: true })
+  mkdirSync(geminiHome, { recursive: true })
+  const config = 'model = "gpt-6.2-astra"\n[windows]\nsandbox = "unelevated"\n'
+  const rules = '# Kurallarım\r\n\r\nTürkçe yaz.\r\n'
+  writeFileSync(join(codexHome, 'config.toml'), config)
+  writeFileSync(join(geminiHome, 'GEMINI.md'), rules)
+  const at = { ...box, env: { ...box.env, HOME: home, USERPROFILE: home } }
+  const cli = join(box.root, 'bridge', 'cli.mjs')
+
+  const done = json(at, ['setup'])
+  assert.deepEqual(done.data.changes.map(c => c.action), ['created', 'added', 'added'])
+  const agentsMd = readFileSync(join(codexHome, 'AGENTS.md'), 'utf8')
+  assert.match(agentsMd, /^<!-- session-radar:start -->\n## Messages with other agents/)
+  assert.ok(agentsMd.includes(`node "${cli}" inbox --json`))
+  const toml = readFileSync(join(codexHome, 'config.toml'), 'utf8')
+  assert.ok(toml.startsWith(config))
+  assert.ok(toml.includes(`[sandbox_workspace_write]\nwritable_roots = [${JSON.stringify(join(box.root, 'bridge'))}]`))
+  const gemini = readFileSync(join(geminiHome, 'GEMINI.md'), 'utf8')
+  assert.ok(gemini.startsWith(rules), 'the user\'s own rules stay first and untouched')
+  assert.doesNotMatch(gemini.replace(/\r\n/g, ''), /\n/, 'keeps the file\'s CRLF line endings')
+
+  assert.deepEqual(json(at, ['setup']).data.changes.map(c => c.action), ['unchanged', 'unchanged', 'unchanged'])
+
+  const removed = json(at, ['setup', '--remove'])
+  assert.deepEqual(removed.data.changes.map(c => c.action), ['removed', 'removed', 'removed'])
+  assert.equal(existsSync(join(codexHome, 'AGENTS.md')), false, 'a file setup created goes away')
+  assert.equal(readFileSync(join(codexHome, 'config.toml'), 'utf8'), config)
+  assert.equal(readFileSync(join(geminiHome, 'GEMINI.md'), 'utf8'), rules)
+
+  writeFileSync(join(codexHome, 'config.toml'), `${config}[sandbox_workspace_write]\nnetwork_access = true\n`)
+  const own = json(at, ['setup']).data.changes.find(c => c.file.endsWith('config.toml'))
+  assert.equal(own.action, 'skipped', 'a sandbox table of the user\'s own is not edited')
+  assert.match(own.reason, /writable_roots/)
+  rmSync(geminiHome, { recursive: true })
+  assert.match(json(at, ['setup']).data.changes.at(-1).reason, /Antigravity is not installed/)
 })

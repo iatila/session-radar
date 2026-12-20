@@ -1,7 +1,7 @@
 {
   "name": "session-radar",
-  "version": "0.4.0",
-  "description": "A side pane with this session's peer name, the other open sessions you can message, which of them wait for you, edit-conflict warnings for you and your agents, a mailbox to message OpenAI Codex on the same computer, context fill, cost, rate limits, tokens and tool-call stats.",
+  "version": "0.5.0",
+  "description": "A side pane with this session's peer name, the other open sessions you can message, which of them wait for you, edit-conflict warnings for you and your agents, a live mailbox with OpenAI Codex and Google Antigravity on the same computer that wakes the agent it writes to, context fill, cost, rate limits, tokens and tool-call stats.",
   "author": {
     "name": "iatila"
   },
@@ -14,7 +14,8 @@
     "sessions",
     "agents",
     "sendmessage",
-    "codex"
+    "codex",
+    "antigravity"
   ],
   "userConfig": {
     "finishedNotices": {
@@ -31,6 +32,16 @@
       "type": "string",
       "title": "Warn agents about edit conflicts",
       "description": "When another session that is still working edited a file moments ago, refuse this session's first edit of it once, naming that session, so the agent re-reads the file and can message the other session first.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "liveDelivery": {
+      "type": "string",
+      "title": "Wake agents with messages",
+      "description": "Put a mailbox message straight into the receiving agent's conversation: Codex through codex queue, Antigravity through agy agentapi, this Claude session as a plugin message. Off leaves messages in the mailbox until the agent reads it.",
       "default": "on",
       "options": [
         "on",

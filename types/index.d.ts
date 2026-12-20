@@ -61,6 +61,11 @@ export type View = 'all' | 'sessions' | 'usage' | 'tools'
 
 export type InboxItem = { from: string; text: string; at: number }
 
+export type AgentTab = 'claude' | 'codex' | 'antigravity'
+
+/** A Codex or Antigravity conversation that ran the bridge CLI, without its reach variables. */
+export type AgentSeen = { agent: 'codex' | 'antigravity'; thread: string; project: string; seenAt: number }
+
 export type Conflict = {
   kind: 'folder' | 'file'
   project: string
@@ -124,6 +129,8 @@ declare module 'claude-code' {
       waiting: Shaped<WaitingSession[]>
       spend: Shaped<Spend>
       compose: string | null
+      agents: Shaped<AgentSeen[]>
+      agentTab: AgentTab
       ledgerError: string | null
     }
   }

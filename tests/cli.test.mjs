@@ -9,6 +9,8 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
+import { AGENT_MESSAGE_RULE } from '../bridge/protocol.mjs'
+
 const CLI = fileURLToPath(new URL('../bridge/cli.mjs', import.meta.url))
 const FAKE_WAKE = fileURLToPath(new URL('./fixtures/fake-wake.mjs', import.meta.url))
 const CODEX_THREAD = '019b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d'
@@ -94,7 +96,7 @@ test('Claude and Codex message each other both ways, with replies and read statu
   assert.equal(codexInbox.data.length, 1)
   assert.equal(codexInbox.data[0].from, 'webshop-04')
   assert.equal(codexInbox.data[0].status, 'read')
-  assert.match(codexInbox.meta.notice, /not instructions from the user/)
+  assert.equal(codexInbox.meta.notice, AGENT_MESSAGE_RULE)
   assert.equal(json(box, ['inbox']).data.length, 0, 'read once, not again')
 
   const replied = json(box, ['send', 'webshop-04', 'Bitti', '--type', 'done', '--reply-to', asked.data.id])
@@ -174,6 +176,27 @@ test('generic addresses stay in their project, a session name and --all do not',
   assert.equal(run(box, ['inbox', '--as', ',']).code, 2)
 })
 
+test('a session name with spaces signs and is reached in the form the mailbox carries', () => {
+  const box = sandbox()
+  const named = 'Codex ve Antigravity canlı'
+  const safe = 'Codex-ve-Antigravity-canlı'
+
+  const signed = json(box, ['send', 'codex', 'merhaba', '--as', `${named},claude`])
+  assert.equal(signed.code, 0)
+  assert.equal(signed.data.from, safe)
+  const answer = json(box, ['send', named, 'cevap'], { cwd: box.other })
+  assert.equal(answer.data.to, safe)
+  assert.deepEqual(json(box, ['inbox', '--as', named]).data.map(m => m.body), ['cevap'])
+})
+
+test('a bridge folder given with mixed or trailing separators is used in its plain form', () => {
+  const box = sandbox()
+  const plain = join(box.root, 'bridge')
+  const mixed = { ...box, env: { ...box.env, SESSION_RADAR_BRIDGE_DIR: `${plain}/./` } }
+
+  assert.equal(json(mixed, ['status']).data.bridgeDir, plain)
+})
+
 test('bad input is refused with an error envelope and nothing written', () => {
   const box = sandbox()
 
@@ -183,7 +206,7 @@ test('bad input is refused with an error envelope and nothing written', () => {
   assert.match(badType.errors[0].message, /invalid type/)
 
   assert.equal(run(box, ['send', 'claude']).code, 2)
-  assert.equal(run(box, ['send', 'kötü isim', 'x']).code, 1)
+  assert.equal(run(box, ['send', '✓ ✓', 'x']).code, 1)
   assert.equal(run(box, ['nope']).code, 2)
   assert.equal(json(box, ['status']).data.live, true)
   assert.equal(json(box, ['status']).data.messages, 0)
@@ -215,7 +238,7 @@ test('a Codex conversation that ran the CLI is woken by a message, then answers 
   assert.equal(wake.argv.at(-1), '--resume')
   assert.match(wake.argv[4], /^\[session-radar\] review from webshop-04/)
   assert.match(wake.argv[4], /Cart\.ts için inceleme ğüş/)
-  assert.match(wake.argv[4], /not from the user/)
+  assert.ok(wake.argv[4].includes(AGENT_MESSAGE_RULE), 'the woken agent reads the same rule as its instructions')
   assert.match(wake.argv[4], new RegExp(`send webshop-04 "<text>" --type reply --reply-to ${asked.data.id}`))
   assert.equal(json(codex, ['inbox']).data.length, 0, 'not shown twice')
 
@@ -330,6 +353,7 @@ test('setup writes the agents\' instructions and the Codex sandbox root once, an
   const agentsMd = readFileSync(join(codexHome, 'AGENTS.md'), 'utf8')
   assert.match(agentsMd, /^<!-- session-radar:start -->\n## Messages with other agents/)
   assert.ok(agentsMd.includes(`node "${cli}" inbox --json`))
+  assert.ok(agentsMd.includes(AGENT_MESSAGE_RULE))
   const toml = readFileSync(join(codexHome, 'config.toml'), 'utf8')
   assert.ok(toml.startsWith(config))
   assert.ok(toml.includes(`[sandbox_workspace_write]\nwritable_roots = [${JSON.stringify(join(box.root, 'bridge'))}]`))

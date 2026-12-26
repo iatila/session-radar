@@ -157,6 +157,8 @@ envelopes, conflicts, spend), `types/index.d.ts` the state types.
 `bridge/cli.mjs`, the CLI Codex and Antigravity run, which also wakes them;
 `skills/bridge` tells the Claude agent how to use it.
 
+To report a bug or send a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [MIT](LICENSE)

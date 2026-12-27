@@ -24,6 +24,9 @@ Accept the marketplace prompt and choose **user** scope. New sessions show the
 status line; the pane opens with `/radar`. Sessions already running pick it up
 when they next start.
 
+To update, open the `/plugin` menu, then restart any open sessions. See the
+[changelog](CHANGELOG.md) for what's new in each version.
+
 Requires a Claude Code release with mods (function hooks), an early-access
 feature. If the install rejects the hooks module, check `claude --version`.
 
@@ -47,10 +50,10 @@ feature. If the install rejects the hooks module, check `claude --version`.
   **Antigravity** tab, the last two once that agent shows up. Codex and
   Antigravity read and write through a small Node CLI; nothing runs in the
   background. Run `/radar setup` once. See [BRIDGE.md](BRIDGE.md).
-- **Conversations.** The Inbox groups messages by who they are with: one
-  conversation per Claude session, Codex or Antigravity, with both sides of it.
-  Open one to read its messages whole and answer in place. The history with
-  Codex and Antigravity comes back when you reopen a session.
+- **Threaded inbox.** One conversation per Claude session, Codex or
+  Antigravity, showing both sides. Open a thread to read messages in full and
+  reply inline. History with Codex and Antigravity is restored when you reopen
+  a session; history with other Claude sessions lasts until the session closes.
 
   <img src="docs/inbox.png" width="380" alt="The Inbox card: a Claude session and Antigravity with one new message each, and an open conversation with Codex showing a review request, Codex's findings and a Reply button">
 - **Usage.** Context fill, 5-hour and 7-day rate limits, cost, turns, token mix

@@ -20,6 +20,7 @@ import {
 
 const HOME = '/home/dev'
 const SELF_ID = '11111111-1111-4111-8111-111111111111'
+const PEER_ID = '22222222-2222-4222-8222-222222222222'
 const SESSIONS = `${HOME}/.claude/sessions`
 const MAILBOX = `${HOME}/.claude/session-radar/bridge/messages`
 const AGENTS = `${HOME}/.claude/session-radar/bridge/agents`
@@ -166,16 +167,22 @@ type Bridge = {
   prompts: string[]
   runs: string[][]
   copied: string[]
+  toasts: string[]
+  listing: string
 }
 
 // One Claude session, webshop-04, with the host answered from `files`.
 function bridgeHost(on: On, files: Map<string, string>): Bridge {
-  const host: Bridge = { files, notices: [], prompts: [], runs: [], copied: [] }
+  const host: Bridge = { files, notices: [], prompts: [], runs: [], copied: [], toasts: [], listing: LISTING }
 
   on('command.register', () => ({ value: { command: 'radar' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.status', () => ({ value: undefined }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    host.toasts.push(e.text)
+
+    return { value: undefined }
+  })
   on('ui.log', () => ({ value: undefined }))
   on('ui.notify', (_, e) => {
     host.notices.push(e.text)
@@ -209,6 +216,7 @@ function bridgeHost(on: On, files: Map<string, string>): Bridge {
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
   on('session.send', () => ({ isDelivered: true as const }))
+  on('session.receive', (_, e) => ({ text: e.text }))
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? HOME : undefined }))
   // One glob, so the test loads on hosts whose fs has no rename event yet.
   on('fs.*', (_, e, next) => {
@@ -244,7 +252,7 @@ function bridgeHost(on: On, files: Map<string, string>): Bridge {
         return next(e)
     }
   })
-  on('tool.call', { tool: 'ListAgents' }, () => ({ result: { listing: LISTING } }))
+  on('tool.call', { tool: 'ListAgents' }, () => ({ result: { listing: host.listing } }))
   on('tool.call', () => ({ result: {} }))
 
   return host
@@ -330,7 +338,7 @@ test('a Codex message wakes this session, Claude answers Codex live from the pan
   expect(listed.text).not.toMatch(/not for webshop/)
 
   const status = await $.command.run({ command: 'radar', args: 'codex status' })
-  expect(status.text).toMatch(/Waiting for codex to read: 0/)
+  expect(status.text).toMatch(/Waiting for codex to read in this project: 0/)
   expect(status.text).toMatch(new RegExp(`A message wakes codex conversation ${CODEX_THREAD}`))
   const agy = await $.command.run({ command: 'radar', args: 'antigravity status' })
   expect(agy.text).toMatch(/No antigravity conversation has run the CLI in this project yet/)
@@ -417,4 +425,174 @@ test('a session titled with spaces sends, reads and is woken under a name the ma
   const ran = await $.command.run({ command: 'radar', args: 'send codex merhaba' })
   expect(ran.text).toMatch(/^Woke codex with the message/)
   expect(mailbox(host.files).find(m => m?.to === 'codex')?.from).toBe(safe)
+})
+
+const OPEN = { cwd: 'C:\\Work\\Webshop', surface: 'desktop', isInteractive: true } as const
+const NOON = Date.UTC(2026, 11, 27, 12, 0)
+
+const stored = (...messages: ReturnType<typeof createMessage>[]) =>
+  messages.map((m): [string, string] => [`${MAILBOX}/${m.id}.json`, encodeMessage(m)])
+
+const withStatus = (m: ReturnType<typeof createMessage>, status: 'delivered' | 'read') => advance(m, status)
+
+test('a conversation opens with both sides, whole on demand, and answers in place', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  const long = `Uzun rapor: ${'ğüşıöç '.repeat(200)}SON`
+  const older = Array.from({ length: 8 }, (_, i) =>
+    withStatus(fromCodex({ to: 'webshop-04', body: `eski ${i}` }, NOON - (60 - i) * 60_000), 'read'),
+  )
+  const mine = createMessage(
+    { from: 'webshop-04', to: 'codex', project: 'c:/work/webshop', body: 'Sepete bakar mısın?' },
+    NOON - 20 * 60_000,
+    `mine${RANDOM}`,
+  )
+  const fresh = fromCodex({ to: 'webshop-04', body: long }, NOON - 60_000)
+  const host = bridgeHost(
+    on,
+    new Map<string, string>([
+      registry(),
+      ...stored(...older, withStatus(mine, 'read'), fresh),
+      presence('codex', CODEX_THREAD, 'c:/work/webshop'),
+    ]),
+  )
+  await $.session.start(OPEN)
+  await clock.settle()
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /INBOX · 1 NEW/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Sepete bakar/ })).toBeFalsy()
+
+  await ui.press({ key: 'open:codex' })
+  expect(await ui.find({ type: 'Text', text: /INBOX · 1 NEW/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /Sepete bakar mısın\?/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /this session/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /eski 0/ })).toBeFalsy()
+  await ui.press({ key: 'inbox:earlier' })
+  expect(await ui.find({ type: 'Text', text: /eski 0/ })).toBeTruthy()
+
+  expect(await ui.find({ type: 'Text', text: /SON$/ })).toBeFalsy()
+  await ui.press({ key: `whole:${fresh.id}` })
+  expect(await ui.find({ type: 'Text', text: /SON$/ })).toBeTruthy()
+  await ui.press({ key: `whole:${fresh.id}` })
+  expect(await ui.find({ type: 'Text', text: /SON$/ })).toBeFalsy()
+
+  await ui.press({ key: 'reply:codex' })
+  await ui.input({ key: 'compose', text: 'Okudum, teşekkürler.' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /Okudum, teşekkürler\./ })).toBeTruthy()
+  expect(await ui.find({ key: 'compose' })).toBeFalsy()
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+  expect(await ui.findAll({ type: 'Text', text: /^Okudum, teşekkürler\.$/ })).toHaveLength(1)
+  await ui.unmount()
+  expect(mailbox(host.files).filter(m => m?.body === 'Okudum, teşekkürler.')).toHaveLength(1)
+})
+
+test('a message left while no session was open is still new after a later one was read', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  const host = bridgeHost(on, new Map<string, string>([registry()]))
+  await $.session.start(OPEN)
+  await clock.settle()
+
+  const add = (m: ReturnType<typeof createMessage>) => host.files.set(...(stored(m)[0] as [string, string]))
+  add(fromCodex({ body: 'yeni olan' }, NOON))
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+  await $.command.run({ command: 'radar', args: 'inbox' })
+  add(fromCodex({ body: 'geç gelen' }, NOON - 3 * 3_600_000))
+  await clock.advance(5_000)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /INBOX · 1 NEW/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('/radar inbox prints every unread message it marks read, and reading one agent leaves the others unread', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  const many = Array.from({ length: 7 }, (_, i) => fromCodex({ body: `iş ${i}` }, NOON - (10 - i) * 60_000))
+  const agy = createMessage(
+    { from: 'antigravity', to: 'claude', project: 'c:/work/webshop', body: 'ekran hazır' },
+    NOON - 30 * 60_000,
+    `agy1${RANDOM}`,
+  )
+  bridgeHost(on, new Map<string, string>([registry(), ...stored(agy, ...many)]))
+  await $.session.start(OPEN)
+  await clock.settle()
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+
+  const codex = await $.command.run({ command: 'radar', args: 'codex inbox' })
+  for (const m of many) expect(codex.text).toContain(m.body)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /INBOX · 1 NEW/ })).toBeTruthy()
+  const all = await $.command.run({ command: 'radar', args: 'inbox' })
+  expect(all.text).toContain('ekran hazır')
+  expect(all.text).toContain('[review] iş 0')
+  expect(await ui.find({ type: 'Text', text: /INBOX · 1 NEW/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('an answer sent to the name before a rename still arrives', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  const host = bridgeHost(on, new Map<string, string>([registry()]))
+  await $.session.start(OPEN)
+  await clock.settle()
+  await clock.advance(5_000)
+
+  host.listing = LISTING.replace('webshop-04', 'webshop-47')
+  host.files.set(registry()[0], registry()[1].replace('webshop-04', 'webshop-47'))
+  await $.command.run({ command: 'radar', args: 'peers' })
+  const late = fromCodex({ to: 'webshop-04', project: 'C:\\Work\\Blog', body: 'eski ada cevap' }, NOON)
+  host.files.set(...(stored(late)[0] as [string, string]))
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+
+  expect(host.prompts).toHaveLength(1)
+  expect(host.prompts[0]).toContain('eski ada cevap')
+  expect(host.prompts[0]).toContain('--as webshop-47,claude')
+})
+
+test('a peer session is one conversation: its message notifies, the answer joins it, and a note to "claude" does not come back', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  const own = createMessage(
+    { from: 'webshop-04', to: 'claude', project: 'c:/work/webshop', body: 'herkese not' },
+    NOON - 60_000,
+    `own1${RANDOM}`,
+  )
+  const host = bridgeHost(on, new Map<string, string>([registry(), ...stored(own)]))
+  host.listing = `${LISTING.replace('(0)', '(1)')}\n  webshop-6d [d4e5f6]  ·  interactive  ·  busy  ·  started 1h ago`
+  host.files.set(
+    `${SESSIONS}/2.json`,
+    JSON.stringify({ name: 'webshop-6d', sessionId: PEER_ID, cwd: 'C:\\Work\\Webshop', startedAt: 0, status: 'busy' }),
+  )
+  host.files.set(
+    `${HOME}/.claude/session-radar/ledger/2026-12-27/${PEER_ID}.json`,
+    JSON.stringify({ sessionId: PEER_ID, day: '2026-12-27', usd: 0, project: 'webshop', cwd: 'C:\\Work\\Webshop', title: 'Sepet ekranı', edits: [] }),
+  )
+  await $.session.start(OPEN)
+  await clock.settle()
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+  expect(host.prompts).toEqual([])
+  expect(parseMessage(host.files.get(`${MAILBOX}/${own.id}.json`) ?? '')?.status).toBe('sent')
+
+  await $.session.receive({
+    origin: { kind: 'peer' },
+    text: '<cross-session-message from="uds:x" from-name="webshop-6d">Sepet bitti.</cross-session-message>',
+  })
+  await clock.settle()
+  expect(host.notices).toContain('webshop-6d: Sepet bitti.')
+  expect(host.toasts.filter(t => t.includes('Sepet bitti.'))).toHaveLength(1)
+
+  await $.session.send({ to: 'uds:x', text: 'Eline sağlık.', origin: { kind: 'model' } })
+  await $.session.send({ to: 'some-subagent', text: 'devam et', origin: { kind: 'model' } })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ key: 'open:webshop-6d' }))?.text).toMatch(/Sepet ekranı ● 1 new/)
+  await ui.press({ key: 'open:webshop-6d' })
+  expect(await ui.find({ type: 'Text', text: /Sepet bitti\./ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Eline sağlık\./ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /devam et/ })).toBeFalsy()
+  await ui.unmount()
 })

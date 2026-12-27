@@ -10,6 +10,7 @@ import type {
   InboxItem,
   LedgerEdit,
   LedgerFile,
+  OpenConversation,
   Peer,
   Spend,
   Tokens,
@@ -24,7 +25,6 @@ import type {
 import {
   BLOCKING_NOTICES,
   EDIT_TOOLS,
-  INBOX_MAX,
   WEEK_DAYS,
   addEdit,
   conflictKey,
@@ -35,11 +35,25 @@ import {
   toLedgerFile,
   lastDays,
   normalizePath,
-  parseInbound,
   shortPath,
   summarizeSpend,
   waitingKey,
 } from './ledger'
+import {
+  addItems,
+  bridgeItem,
+  conversations,
+  countUnread,
+  cutText,
+  fromFirstUnread,
+  isSentBy,
+  markSeen,
+  oneLine,
+  ownHistory,
+  parseInbound,
+  typedText,
+} from './inbox'
+import type { Conversation } from './inbox'
 import {
   AGENT_MESSAGE_RULE,
   ANTIGRAVITY,
@@ -86,6 +100,16 @@ const WAKE_MAX_AGE_MS = 30 * 60_000
 const NODE = 'node'
 const LEDGER_DIR = 'session-radar/ledger'
 const INBOX_SHOWN = 5
+// The Inbox card's first look; every one of these has a button that shows the rest.
+const CONVERSATIONS_SHOWN = 5
+const MESSAGES_SHOWN = 6
+const MESSAGES_STEP = 20
+const LONG_MESSAGE_CHARS = 600
+const TOAST_CHARS = 80
+const NOTICE_CHARS = 120
+const MIN_NAME_CHARS = 12
+// The arrow, the agent's mark, the unread count and the age beside a conversation's name.
+const CONVERSATION_ROW_REST = 21
 // The host refuses /rename from inside a command hook, so it runs once this one has answered.
 const RENAME_DELAY_MS = 500
 const NOTIFY_TITLE = 'Session radar'
@@ -198,9 +222,15 @@ const isNotifyOn = atom({ plugin: 'session-radar', key: 'isNotifyOn' } as const,
 const inbox = atom(
   { plugin: 'session-radar', key: 'inbox' } as const,
   [] as InboxItem[],
-  { shape: 'inbox-1' },
+  { shape: 'inbox-2' },
 )
-const inboxSeenAt = atom({ plugin: 'session-radar', key: 'inboxSeenAt' } as const, 0)
+const NO_CONVERSATION: OpenConversation = { peer: null, shown: MESSAGES_SHOWN, expanded: [] }
+const openConversation = atom(
+  { plugin: 'session-radar', key: 'conversation' } as const,
+  NO_CONVERSATION,
+  { shape: 'conversation-1' },
+)
+const isInboxAllShown = atom({ plugin: 'session-radar', key: 'isInboxAllShown' } as const, false)
 const conflicts = atom(
   { plugin: 'session-radar', key: 'conflicts' } as const,
   [] as Conflict[],
@@ -753,8 +783,7 @@ async function refreshStatus($: EngineInterface): Promise<void> {
   const who = await read($, identity)
   const u = await read($, usage)
   const { peers } = await read($, directory)
-  const seenAt = await read($, inboxSeenAt)
-  const unread = (await read($, inbox)).filter(m => m.at > seenAt).length
+  const unread = countUnread(await read($, inbox))
   const conflictCount = (await read($, conflicts)).length
   const waitingCount = (await read($, waiters)).length
   $.ui.status(statusLine(who, u, peers, { unread, conflicts: conflictCount, waiting: waitingCount }))
@@ -1117,10 +1146,17 @@ async function listBridge($: EngineInterface, dir: string): Promise<string[]> {
 // Codex-ve-Antigravity: the mailbox holds only the characters NAME_PATTERN allows.
 const bridgeName = (who: Identity): string => (who.name === null ? CLAUDE : (senderName(who.name) ?? CLAUDE))
 
+// Every name this session has had: an answer to a message sent before a rename
+// still carries the old one. A name another session now uses is that session's.
+const usedNames = new Set<string>()
+
 async function bridgeReader($: EngineInterface): Promise<{ names: string[]; project: string }> {
   const name = bridgeName(await read($, identity))
+  const { peers } = await read($, directory)
+  const taken = new Set(peers.filter(p => !p.isSelf).map(p => senderName(p.name)))
+  const former = [...usedNames].filter(n => n !== name && n !== CLAUDE && !taken.has(n))
 
-  return { names: name === CLAUDE ? [CLAUDE] : [CLAUDE, name], project: await $.session.cwd() }
+  return { names: [CLAUDE, ...former, ...(name === CLAUDE ? [] : [name])], project: await $.session.cwd() }
 }
 
 async function sendToBridge(
@@ -1150,6 +1186,7 @@ async function sendToBridge(
     return { id: null, error: error instanceof Error ? error.message : String(error) }
   }
   await writeBridge($, bridgeMessages(root), message)
+  await update($, inbox, list => addItems(list, [bridgeItem(message, true, false)]))
 
   return { id: message.id, error: null }
 }
@@ -1226,8 +1263,13 @@ async function refreshAgents($: EngineInterface, root: string): Promise<void> {
   await update($, agentsSeen, () => seen)
 }
 
-const bridgeText = (m: BridgeMessage): string =>
-  m.type === DEFAULT_TYPE ? m.body : `[${m.type}] ${m.body}`
+async function announce($: EngineInterface, item: InboxItem): Promise<void> {
+  const text = oneLine(typedText(item))
+  $.ui.toast(`✉ ${item.peer}: ${cutText(text, TOAST_CHARS)}`)
+  if (await read($, isNotifyOn)) {
+    await $.ui.notify(`${item.peer}: ${cutText(text, NOTICE_CHARS)}`, { title: NOTIFY_TITLE })
+  }
+}
 
 async function pollBridge($: EngineInterface): Promise<void> {
   const root = await configRoot($)
@@ -1235,24 +1277,26 @@ async function pollBridge($: EngineInterface): Promise<void> {
   if (root === null) return
   await refreshAgents($, root)
   if (who.name === null) return
+  usedNames.add(bridgeName(who))
   const dir = bridgeMessages(root)
   const fresh = (await listBridge($, dir)).filter(n => !bridgeSeen.has(n))
   if (fresh.length === 0) return
   const reader = await bridgeReader($)
+  const own = { names: reader.names, sessionId: who.sessionId }
+  const messages = await readBridge($, dir, fresh)
   const arrived: BridgeMessage[] = []
-  for (const m of await readBridge($, dir, fresh)) {
+  for (const m of messages) {
     bridgeSeen.add(messageFile(m.id))
-    if (m.status !== 'sent' || !isFor(m, reader)) continue
+    if (m.status !== 'sent' || !isFor(m, reader) || isSentBy(m, own)) continue
     await writeBridge($, dir, advance(m, 'delivered'))
     arrived.push(m)
   }
-  if (arrived.length === 0) return
-  const items: InboxItem[] = arrived.map(m => ({ from: m.from, text: bridgeText(m), at: Date.parse(m.timestamp) }))
-  await update($, inbox, list => [...list, ...items].slice(-INBOX_MAX))
-  for (const item of items) {
-    $.ui.toast(`✉ ${item.from}: ${item.text.slice(0, 80)}`)
-    await notify($, `${item.from}: ${item.text.slice(0, 120)}`)
-  }
+  const items = arrived.map(m => bridgeItem(m, false, true))
+  const history = ownHistory(messages, own)
+  if (items.length + history.length === 0) return
+  await update($, inbox, list => addItems(list, [...items, ...history]))
+  if (items.length === 0) return
+  for (const item of items) await announce($, item)
   if (isLiveDelivery) {
     const now = await $.clock.now()
     for (const m of arrived) {
@@ -1269,13 +1313,16 @@ async function bridgeInbox($: EngineInterface, agent: LiveAgent): Promise<string
   const reader = await bridgeReader($)
   const mine = (await readBridge($, dir, await listBridge($, dir))).filter(m => m.from === agent && isFor(m, reader))
   if (mine.length === 0) return `No messages from ${agent} yet. ${agent} sends with: node "${bridgeCli(root)}" send ${CLAUDE} "<text>"`
-  const shown = mine.slice(-INBOX_SHOWN)
+  const unread = new Set((await read($, inbox)).filter(i => i.isUnread).map(i => i.id))
+  const shown = fromFirstUnread(mine, m => m.status !== 'read' || unread.has(m.id), INBOX_SHOWN)
   for (const m of shown) {
     bridgeSeen.add(messageFile(m.id))
     if (m.status !== 'read') await writeBridge($, dir, advance(m, 'read'))
   }
-  const seen = Math.max(0, ...shown.map(m => Date.parse(m.timestamp)))
-  await update($, inboxSeenAt, at => Math.max(at, seen))
+  const ids = new Set(shown.map(m => m.id))
+  await update($, inbox, list =>
+    markSeen(addItems(list, shown.map(m => bridgeItem(m, false, false))), i => ids.has(i.id)),
+  )
   await refreshStatus($)
   const now = await $.clock.now()
 
@@ -1293,9 +1340,10 @@ async function bridgeStatus($: EngineInterface, agent: LiveAgent): Promise<strin
   if (root === null) return 'No Claude configuration folder.'
   const dir = bridgeMessages(root)
   await refreshAgents($, root)
-  const all = await readBridge($, dir, await listBridge($, dir))
   const reader = await bridgeReader($)
   const here = normalizeProject(reader.project)
+  const all = await readBridge($, dir, await listBridge($, dir))
+  const inProject = all.filter(m => m.project === null || sameProject(m.project, here))
   const conversation = (await read($, agentsSeen)).find(a => a.agent === agent && sameProject(a.project, here))
   const now = await $.clock.now()
   const ago = (m: BridgeMessage | undefined): string =>
@@ -1306,8 +1354,8 @@ async function bridgeStatus($: EngineInterface, agent: LiveAgent): Promise<strin
     `${agent} runs: node "${bridgeCli(root)}" inbox | send ${reader.names.at(-1)} "<text>"`,
     `This session reads messages to ${reader.names.join(' or ')} (project ${reader.project})`,
     `Unread for this session: ${all.filter(m => m.status !== 'read' && isFor(m, reader)).length}`,
-    `Last from ${agent}: ${ago(all.filter(m => m.from === agent).at(-1))}`,
-    `Waiting for ${agent} to read: ${all.filter(m => m.to === agent && m.status !== 'read').length}`,
+    `Last from ${agent} in this project: ${ago(inProject.filter(m => m.from === agent).at(-1))}`,
+    `Waiting for ${agent} to read in this project: ${inProject.filter(m => m.to === agent && m.status !== 'read').length}`,
     !isLiveDelivery
       ? `Live delivery is off: ${agent} reads messages when it runs inbox.`
       : conversation === undefined
@@ -1353,17 +1401,45 @@ async function renameSession($: EngineInterface, name: string): Promise<void> {
   await refreshAll($, true)
 }
 
-async function markRead($: EngineInterface, list: InboxItem[]): Promise<void> {
-  await update($, inboxSeenAt, () => Math.max(0, ...list.map(m => m.at)))
+async function markRead($: EngineInterface, isSeen: (item: InboxItem) => boolean): Promise<void> {
+  await update($, inbox, list => markSeen(list, isSeen))
   await refreshStatus($)
 }
 
+// Unread messages further back than the first look are shown too: opening a
+// conversation marks them read, so none may stay behind the button.
+async function showConversation($: EngineInterface, peer: string): Promise<void> {
+  const items = conversations(await read($, inbox)).find(c => c.peer === peer)?.items ?? []
+  const shown = fromFirstUnread(items, i => i.isUnread, MESSAGES_SHOWN).length
+  await update($, openConversation, () => ({ peer, shown: Math.max(shown, MESSAGES_SHOWN), expanded: [] }))
+  await markRead($, i => i.peer === peer)
+}
+
+async function toggleConversation($: EngineInterface, peer: string): Promise<void> {
+  const isOpen = (await read($, openConversation)).peer === peer
+  if (!isOpen) return showConversation($, peer)
+  await update($, openConversation, () => NO_CONVERSATION)
+  await markRead($, i => i.peer === peer)
+}
+
 async function receive($: EngineInterface, text: string): Promise<void> {
-  const item = parseInbound(text, await $.clock.now())
+  const item = parseInbound(text, await $.clock.now(), crypto.randomUUID())
   if (item === null) return
-  await update($, inbox, list => [...list, item].slice(-INBOX_MAX))
-  $.ui.toast(`✉ ${item.from}: ${item.text.slice(0, 80)}`)
+  await update($, inbox, list => addItems(list, [item]))
+  background($, 'announce', announce($, item))
   await refreshStatus($)
+}
+
+// The other half of a conversation with a Claude session: what this session's
+// agent or the pane sent it. A send to an agent inside this session is left out.
+async function recordSent($: EngineInterface, to: string, text: string): Promise<void> {
+  const { peers } = await read($, directory)
+  const listed = peers.find(p => !p.isSelf && [p.name, p.ref, `${p.name} [${p.ref}]`].includes(to))
+  const peer = listed?.name ?? (await read($, inbox)).find(i => i.peer === to || i.address === to)?.peer
+  if (peer === undefined) return
+  const at = await $.clock.now()
+  const item: InboxItem = { id: crypto.randomUUID(), peer, address: null, isSent: true, type: DEFAULT_TYPE, text, at, isUnread: false }
+  await update($, inbox, list => addItems(list, [item]))
 }
 
 // $.ui.copy has no clipboard path on a remote surface (VS Code, desktop,
@@ -1470,6 +1546,13 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) await receive($, e.text)
 
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('session.send', async ($, e, next) => {
+    const sent = await next(e)
+    if (sent.isDelivered) await recordSent($, e.to, e.text)
+
+    return sent
   }).catch(($, e, next) => next(e))
 
   on('classic.SessionStart', async ($, e, next) => {
@@ -1623,16 +1706,16 @@ export const register: Register = (on, options) => {
     if (verb === 'setup') return { text: await runSetup($, arg === 'remove') }
 
     if (verb === 'inbox') {
-      const list = await read($, inbox)
-      await update($, inboxSeenAt, () => Math.max(0, ...list.map(m => m.at)))
-      await refreshStatus($)
-      if (list.length === 0) return { text: 'No messages from other sessions yet.' }
+      const received = (await read($, inbox)).filter(i => !i.isSent)
+      if (received.length === 0) return { text: 'No messages from other sessions yet.' }
+      const shown = fromFirstUnread(received, i => i.isUnread, INBOX_SHOWN)
+      const ids = new Set(shown.map(i => i.id))
+      await markRead($, i => ids.has(i.id))
       const now = await $.clock.now()
 
       return {
-        text: list
-          .slice(-INBOX_SHOWN)
-          .map(m => `${m.from} · ${fmtAge(now - m.at)}\n  ${m.text.replace(/\n/g, '\n  ')}`)
+        text: shown
+          .map(i => `${i.peer} · ${fmtAge(now - i.at)}\n  ${typedText(i).replace(/\n/g, '\n  ')}`)
           .join('\n'),
       }
     }
@@ -1704,7 +1787,8 @@ export const register: Register = (on, options) => {
     const isOffline = await read($, isOfflineShown)
     const isNotify = await read($, isNotifyOn)
     const messages = await read($, inbox)
-    const seenAt = await read($, inboxSeenAt)
+    const opened = await read($, openConversation)
+    const isAllShown = await read($, isInboxAllShown)
     const found = await read($, conflicts)
     const blocked = await read($, waiters)
     const costs = await read($, spendSummary)
@@ -1715,7 +1799,8 @@ export const register: Register = (on, options) => {
     const here = normalizeProject(await $.session.cwd())
     const now = await $.clock.now()
     const model = await $.session.model()
-    const unread = messages.filter(m => m.at > seenAt).length
+    const unread = countUnread(messages)
+    const talks = conversations(messages)
 
     const barWidth = Math.max(6, Math.min(BAR_MAX, e.props.bodyColumns - 14))
 
@@ -1823,14 +1908,14 @@ export const register: Register = (on, options) => {
             </Button>
           )}
         </Box>
-        {composeTo === p.name && composer(p.name)}
+        {composeTo === p.name && opened.peer !== p.name && composer(p.name)}
       </Box>
     )
 
     // A tab per agent family; Codex and Antigravity only once they ran the CLI
     // somewhere or wrote to this session.
     const agentTabs = AGENT_TABS.filter(
-      tab => tab === CLAUDE || seenAgents.some(a => a.agent === tab) || messages.some(m => m.from === tab),
+      tab => tab === CLAUDE || seenAgents.some(a => a.agent === tab) || talks.some(c => c.peer === tab),
     )
     const shownTab = agentTabs.includes(chosenTab) ? chosenTab : CLAUDE
     const tabCount = (tab: AgentTab): number =>
@@ -1855,7 +1940,7 @@ export const register: Register = (on, options) => {
       const style = AGENT_STYLE[agent]
       const conversations = seenAgents.filter(a => a.agent === agent)
       const isReachable = conversations.some(a => sameProject(a.project, here))
-      const last = messages.filter(m => m.from === agent).at(-1)
+      const last = talks.find(c => c.peer === agent)?.last
       const reach = !isLiveDelivery
         ? 'mailbox · reads on inbox'
         : isReachable
@@ -1889,7 +1974,7 @@ export const register: Register = (on, options) => {
               <Text color="#3987e5">✉</Text>
             </Button>
           </Box>
-          {composeTo === agent && composer(agent)}
+          {composeTo === agent && opened.peer !== agent && composer(agent)}
           {conversations.map(a => (
             <Text key={`thread:${a.thread}`} size="caption" dimColor wrap="truncate-end">
               {'  '}
@@ -1958,52 +2043,134 @@ export const register: Register = (on, options) => {
         </Box>
       )
 
+    const styleOf = (peer: string) => AGENT_STYLE[isLiveAgent(peer) ? peer : CLAUDE]
+    const nameWidth = Math.max(MIN_NAME_CHARS, e.props.bodyColumns - CONVERSATION_ROW_REST)
+    // A Claude session goes by its tab title here, as in the Sessions card.
+    const labelOf = (peer: string) => cutText(others.find(p => p.name === peer)?.title ?? peer, nameWidth)
+
+    const messageRow = (i: InboxItem) => {
+      const isLong = i.text.length > LONG_MESSAGE_CHARS
+      const isWhole = !isLong || opened.expanded.includes(i.id)
+      const style = i.isSent ? AGENT_STYLE[CLAUDE] : styleOf(i.peer)
+
+      return (
+        <Box key={`message:${i.id}`} flexDirection="column">
+          <Text size="caption" dimColor wrap="truncate-end">
+            <Text color={style.color}>{style.glyph}</Text>{' '}
+            <Text weight="semibold">{i.isSent ? 'this session' : i.peer}</Text>
+            {i.type === DEFAULT_TYPE ? '' : ` · ${i.type}`} · {fmtAge(now - i.at)}
+          </Text>
+          <Box flexDirection="column" paddingLeft={2}>
+            <Text size="footnote" wrap="wrap">
+              {isWhole ? i.text : cutText(i.text, LONG_MESSAGE_CHARS)}
+            </Text>
+            {isLong && (
+              <Button
+                key={`whole:${i.id}`}
+                plain
+                dimColor
+                onPress={() =>
+                  void update($, openConversation, o => ({
+                    ...o,
+                    expanded: isWhole ? o.expanded.filter(id => id !== i.id) : [...o.expanded, i.id],
+                  }))
+                }
+              >
+                {isWhole ? '▴ Show less' : `▾ Show all (${fmtCount(i.text.length)} characters)`}
+              </Button>
+            )}
+          </Box>
+        </Box>
+      )
+    }
+
+    const openBody = (c: Conversation) => {
+      const hidden = Math.max(0, c.items.length - opened.shown)
+
+      return (
+        <Box key={`conversation:${c.peer}`} flexDirection="column" gap={1} paddingLeft={2}>
+          {hidden > 0 && (
+            <Button
+              key="inbox:earlier"
+              plain
+              dimColor
+              onPress={() => void update($, openConversation, o => ({ ...o, shown: o.shown + MESSAGES_STEP }))}
+            >
+              ↑ Show earlier ({hidden})
+            </Button>
+          )}
+          {c.items.slice(hidden).map(messageRow)}
+          {composeTo === c.peer ? (
+            composer(c.peer)
+          ) : (
+            <Button key={`reply:${c.peer}`} plain onPress={() => void update($, compose, () => c.peer)}>
+              <Text color="#3987e5">↩</Text> Reply
+            </Button>
+          )}
+        </Box>
+      )
+    }
+
+    const conversationRow = (c: Conversation) => {
+      const isOpen = opened.peer === c.peer
+      const style = styleOf(c.peer)
+
+      return (
+        <Box key={`talk:${c.peer}`} flexDirection="column">
+          <Box
+            key={`talk-row:${c.peer}`}
+            flexDirection="row"
+            justifyContent="space-between"
+            alignItems="center"
+            gap={1}
+            hover={{ backgroundColor: 'subtle' }}
+          >
+            <Button key={`open:${c.peer}`} plain onPress={() => void toggleConversation($, c.peer)}>
+              {isOpen ? '▾' : '▸'} <Text color={style.color}>{style.glyph}</Text>{' '}
+              <Text weight={c.unread > 0 ? 'bold' : 'medium'}>{labelOf(c.peer)}</Text>
+              {c.unread > 0 ? <Text color="#3987e5"> ● {c.unread} new</Text> : ''}
+            </Button>
+            <Text size="caption" dimColor>
+              {fmtAge(now - c.last.at)}
+            </Text>
+          </Box>
+          {isOpen ? (
+            openBody(c)
+          ) : (
+            <Box paddingLeft={2}>
+              <Text size="caption" dimColor wrap="truncate-end">
+                {c.last.isSent ? '→ ' : ''}
+                {oneLine(typedText(c.last))}
+              </Text>
+            </Box>
+          )}
+        </Box>
+      )
+    }
+
+    const shownTalks = talks.filter(
+      (c, index) => isAllShown || index < CONVERSATIONS_SHOWN || c.unread > 0 || c.peer === opened.peer,
+    )
     const inboxCard = card(
       'inbox',
       unread > 0 ? `Inbox · ${unread} new` : 'Inbox',
       unread > 0 ? (
-        <Button key="inbox:read" plain dimColor onPress={() => void markRead($, messages)}>
+        <Button key="inbox:read" plain dimColor onPress={() => void markRead($, () => true)}>
           ✓ Mark read
         </Button>
       ) : null,
-      <Box flexDirection="column">
-        {messages.length === 0 && (
+      <Box flexDirection="column" gap={1}>
+        {talks.length === 0 && (
           <Text size="caption" dimColor>
-            Messages other sessions send here show up in this list.
+            Messages with other sessions, Codex and Antigravity show up here, one conversation each.
           </Text>
         )}
-        {messages
-          .slice(-INBOX_SHOWN)
-          .reverse()
-          .map(m => (
-            <Box key={`inbox:${m.at}:${m.from}`} flexDirection="column">
-              <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-                <Text size="footnote" weight={m.at > seenAt ? 'bold' : 'medium'}>
-                  {m.at > seenAt ? <Text color="#3987e5">● </Text> : ''}
-                  {m.from} <Text dimColor>· {fmtAge(now - m.at)}</Text>
-                </Text>
-                <Button
-                  key={`reply:${m.at}:${m.from}`}
-                  plain
-                  dimColor
-                  onPress={() =>
-                    void update($, compose, () => m.from).then(() =>
-                      isLiveAgent(m.from) ? update($, agentTab, () => m.from as LiveAgent) : undefined,
-                    )
-                  }
-                >
-                  ↩ Reply
-                </Button>
-              </Box>
-              <Text size="caption" dimColor wrap="truncate-end">
-                {m.text.replace(/\s+/g, ' ')}
-              </Text>
-              {composeTo === m.from &&
-                !isLiveAgent(m.from) &&
-                !live.some(p => p.name === m.from) &&
-                composer(m.from)}
-            </Box>
-          ))}
+        {shownTalks.map(conversationRow)}
+        {(isAllShown ? talks.length > CONVERSATIONS_SHOWN : talks.length > shownTalks.length) && (
+          <Button key="inbox:all" plain dimColor onPress={() => void update($, isInboxAllShown, v => !v)}>
+            {isAllShown ? '▴ Show fewer' : `▾ Show all conversations (${talks.length})`}
+          </Button>
+        )}
       </Box>,
     )
 

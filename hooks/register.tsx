@@ -330,6 +330,10 @@ const fmtAge = (ms: number): string => {
   return `${Math.floor(h / 24)}d ago`
 }
 
+// A session is often named after its tab title; the name is then not repeated beside it.
+const nameBeside = (title: string | null, name: string | null): string | null =>
+  title === null || title === name ? null : name
+
 const bar = (percent: number, width: number): string => {
   const filled = Math.min(width, Math.round((percent / 100) * width))
 
@@ -1528,8 +1532,8 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Session radar: open the pane, or `name`, `peers`, `inbox`, `send <name|codex|antigravity> <text>`, `codex|antigravity inbox|status`, `setup [remove]`, `status on|off`, `notify on|off`',
-      argumentHint: '[name|peers|inbox|send|codex|antigravity|setup|status|notify]',
+        'Session radar: open the pane, or `name`, `rename`, `peers`, `inbox`, `send <name|codex|antigravity> <text>`, `codex|antigravity inbox|status`, `setup [remove]`, `status on|off`, `notify on|off`',
+      argumentHint: '[name|rename|peers|inbox|send|codex|antigravity|setup|status|notify]',
     })
     const sessionId = await $.session.id()
     await update($, identity, who => ({ ...who, sessionId }))
@@ -1761,7 +1765,7 @@ export const register: Register = (on, options) => {
               `${g.project}\n${g.peers
                 .map(
                   p =>
-                    `  ${p.name}  ${p.status ?? '?'}${p.started ? ` · ${p.started}` : ''}${p.title ? `  — ${p.title}` : ''}`,
+                    `  ${p.name}  ${p.status ?? '?'}${p.started ? ` · ${p.started}` : ''}${nameBeside(p.title, p.name) === null ? '' : `  — ${p.title}`}`,
                 )
                 .join('\n')}`,
           )
@@ -1825,6 +1829,8 @@ export const register: Register = (on, options) => {
     })
     const hit = cacheHitPercent(all)
 
+    // VS Code tells buttons apart by dimColor alone: without it a button is filled,
+    // with it outlined. So the open tab, unread conversations and Reply stay without.
     const card = (key: string, title: string, aside: RenderChildren, body: RenderChildren) => (
       <Box
         key={`card:${key}`}
@@ -1884,7 +1890,7 @@ export const register: Register = (on, options) => {
             </Text>
             <Text size="caption" dimColor wrap="truncate-end">
               {'  '}
-              {[p.title ? p.name : null, p.isSelf ? 'this session' : p.status, p.started]
+              {[nameBeside(p.title, p.name), p.isSelf ? 'this session' : p.status, p.started]
                 .filter(Boolean)
                 .join(' · ')}
             </Text>
@@ -1893,6 +1899,7 @@ export const register: Register = (on, options) => {
             <Button
               key={`msg:${p.ref ?? p.name}`}
               plain
+              dimColor
               onPress={() => void update($, compose, c => (c === p.name ? null : p.name))}
             >
               <Text color="#3987e5">✉</Text>
@@ -1902,6 +1909,7 @@ export const register: Register = (on, options) => {
             <Button
               key={`copy:${p.ref ?? p.name}`}
               plain
+              dimColor
               onPress={press => void copy($, p.name, press.surface)}
             >
               <Text color="#199e70">⧉</Text>
@@ -1927,6 +1935,7 @@ export const register: Register = (on, options) => {
             <Button
               key={`agent:${tab}`}
               variant={shownTab === tab ? 'primary' : 'secondary'}
+              dimColor={shownTab !== tab}
               onPress={() => void update($, agentTab, () => tab)}
             >
               <Text color={shownTab === tab ? undefined : AGENT_STYLE[tab].color}>{AGENT_STYLE[tab].glyph}</Text>{' '}
@@ -1969,6 +1978,7 @@ export const register: Register = (on, options) => {
             <Button
               key={`msg:${agent}`}
               plain
+              dimColor
               onPress={() => void update($, compose, c => (c === agent ? null : agent))}
             >
               <Text color="#3987e5">✉</Text>
@@ -2034,6 +2044,7 @@ export const register: Register = (on, options) => {
               <Button
                 key={`waiting:copy:${w.sessionId}`}
                 plain
+                dimColor
                 onPress={press => void copy($, w.name, press.surface)}
               >
                 <Text color="#199e70">⧉</Text>
@@ -2125,7 +2136,12 @@ export const register: Register = (on, options) => {
             gap={1}
             hover={{ backgroundColor: 'subtle' }}
           >
-            <Button key={`open:${c.peer}`} plain onPress={() => void toggleConversation($, c.peer)}>
+            <Button
+              key={`open:${c.peer}`}
+              plain
+              dimColor={c.unread === 0}
+              onPress={() => void toggleConversation($, c.peer)}
+            >
               {isOpen ? '▾' : '▸'} <Text color={style.color}>{style.glyph}</Text>{' '}
               <Text weight={c.unread > 0 ? 'bold' : 'medium'}>{labelOf(c.peer)}</Text>
               {c.unread > 0 ? <Text color="#3987e5"> ● {c.unread} new</Text> : ''}
@@ -2279,7 +2295,7 @@ export const register: Register = (on, options) => {
         </Text>
         <Text size="caption" dimColor wrap="truncate-end">
           {[
-            who.title ? who.name : null,
+            nameBeside(who.title, who.name),
             model,
             u.startedAt === null ? null : `up ${fmtDuration(now - u.startedAt)}`,
           ]
@@ -2436,6 +2452,7 @@ export const register: Register = (on, options) => {
               key={`tab:${tab.view}`}
               hotkey={String(i + 1)}
               variant={shownView === tab.view ? 'primary' : 'secondary'}
+              dimColor={shownView !== tab.view}
               onPress={() => void update($, view, () => tab.view)}
             >
               <Text color={shownView === tab.view ? undefined : tab.color}>{tab.glyph}</Text>{' '}
@@ -2446,7 +2463,7 @@ export const register: Register = (on, options) => {
           ))}
         </Box>
         <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-          <Button key="act:refresh" hotkey="r" plain onPress={() => background($, 'refresh', refreshAll($, true))}>
+          <Button key="act:refresh" hotkey="r" plain dimColor onPress={() => background($, 'refresh', refreshAll($, true))}>
             <Text color="#3987e5">⟳</Text> Refresh
           </Button>
           {who.name && (
@@ -2454,6 +2471,7 @@ export const register: Register = (on, options) => {
               key="act:copy"
               hotkey="c"
               plain
+              dimColor
               onPress={press => void copy($, who.name ?? '', press.surface)}
             >
               <Text color="#199e70">⧉</Text> Copy name
@@ -2463,6 +2481,7 @@ export const register: Register = (on, options) => {
             key="act:status"
             hotkey="s"
             plain
+            dimColor
             onPress={() =>
               void update($, isStatusOn, v => !v).then(() => refreshStatus($))
             }
@@ -2473,6 +2492,7 @@ export const register: Register = (on, options) => {
             key="act:notify"
             hotkey="n"
             plain
+            dimColor
             onPress={() => void update($, isNotifyOn, v => !v)}
           >
             <Text color="#d95926">{isNotify ? '◉' : '○'}</Text> Notify

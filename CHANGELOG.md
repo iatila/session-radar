@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Until 1.0.0, minor versions may change existing behavior; anything that affects
 an existing setup is listed under **Changed**.
 
+## [0.6.1] - 2026-12-27
+
+### Changed
+
+- Buttons in the VS Code pane now have a clear visual hierarchy. The active tab,
+  unread conversations and **Reply** are filled; everything else is outlined.
+
+### Fixed
+
+- Sessions named after their tab title showed the same name twice.
+- `/radar rename` was missing from the command's built-in help.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
@@ -127,6 +139,7 @@ Initial release.
   current session, plus spend across all sessions.
 - Status line summary.
 
+[0.6.1]: https://github.com/iatila/session-radar/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/iatila/session-radar/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/iatila/session-radar/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/iatila/session-radar/compare/0ff820a...v0.5.0

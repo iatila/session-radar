@@ -35,13 +35,14 @@ time on a change that will not be merged.
    claude plugin validate .
    claude plugin test .
    node --test tests/cli.test.mjs
+   node --test tests/release.test.mjs
    ```
 
 5. Try it in a real session with `claude --plugin-dir .`.
 6. Open the pull request and fill in the template.
 
 Leave the version number and `CHANGELOG.md` alone; the maintainer updates them
-at release. The README's
+at release (see [RELEASING.md](RELEASING.md)). The README's
 [Develop](README.md#develop) section says what each file does.
 
 ## What a change must keep

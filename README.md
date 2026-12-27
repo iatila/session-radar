@@ -61,7 +61,7 @@ feature. If the install rejects the hooks module, check `claude --version`.
   sessions.
 - **Status line.** One line under the prompt:
 
-<img src="docs/statusline.png" alt="Status line: webshop-04, context 42 %, $4.67, 5h limit 23 %, 3 live sessions with 1 busy, 1 unread message, 1 conflict">
+<img src="docs/statusline.png" alt="Status line: webshop-04, context 42 %, $4.67, 5h limit 23 %, 3 live sessions with 1 busy, 2 unread messages, 1 conflict">
 
 Claude Code names a session after its tab title, which may contain spaces and
 repeat. `/radar rename` renames the current session to `<folder>-<number>`
@@ -157,6 +157,7 @@ cd session-radar
 claude plugin validate .
 claude plugin test .
 node --test tests/cli.test.mjs
+node --test tests/release.test.mjs
 claude --plugin-dir .
 ```
 

@@ -596,3 +596,33 @@ test('a peer session is one conversation: its message notifies, the answer joins
   expect(await ui.find({ type: 'Text', text: /devam et/ })).toBeFalsy()
   await ui.unmount()
 })
+
+test('only the open tab, unread conversations and Reply are filled buttons, and a name equal to the title shows once', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  const host = bridgeHost(on, new Map<string, string>([registry(), ...stored(fromCodex({ body: 'bitti' }, NOON - 60_000))]))
+  host.listing = `${LISTING.replace('(0)', '(1)')}\n  kedo [d4e5f6]  ·  interactive  ·  busy  ·  started 1h ago`
+  host.files.set(
+    `${SESSIONS}/2.json`,
+    JSON.stringify({ name: 'kedo', sessionId: PEER_ID, cwd: 'C:\\Work\\Webshop', startedAt: 0, status: 'busy' }),
+  )
+  host.files.set(
+    `${HOME}/.claude/session-radar/ledger/2026-12-27/${PEER_ID}.json`,
+    JSON.stringify({ sessionId: PEER_ID, day: '2026-12-27', usd: 0, project: 'webshop', cwd: 'C:\\Work\\Webshop', title: 'kedo', edits: [] }),
+  )
+  await $.session.start(OPEN)
+  await clock.settle()
+  await clock.advance(5_000)
+  await clock.advance(5_000)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const filled = async () =>
+    (await ui.findAll({ type: 'Button' })).filter(b => b.props.dimColor !== true).map(b => b.key)
+  expect(await filled()).toEqual(['tab:all', 'agent:claude', 'open:codex'])
+  await ui.press({ key: 'tab:sessions' })
+  await ui.press({ key: 'open:codex' })
+  expect(await filled()).toEqual(['tab:sessions', 'agent:claude', 'reply:codex'])
+
+  const row = await ui.find({ key: 'peer:d4e5f6' })
+  expect(row?.text.match(/kedo/g)).toHaveLength(1)
+  await ui.unmount()
+})

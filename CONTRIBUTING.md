@@ -40,7 +40,8 @@ time on a change that will not be merged.
 5. Try it in a real session with `claude --plugin-dir .`.
 6. Open the pull request and fill in the template.
 
-Leave the version number alone; the maintainer sets it at release. The README's
+Leave the version number and `CHANGELOG.md` alone; the maintainer updates them
+at release. The README's
 [Develop](README.md#develop) section says what each file does.
 
 ## What a change must keep

@@ -1,6 +1,5 @@
 import type {
   Conflict,
-  InboxItem,
   LedgerEdit,
   LedgerFile,
   PeerEdit,
@@ -16,11 +15,7 @@ export const WAIT_WINDOW_MS = 60 * 60_000
 export const BLOCKING_NOTICES = new Set(['permission_prompt', 'elicitation_dialog'])
 export const EDITS_MAX = 40
 export const WEEK_DAYS = 7
-export const INBOX_MAX = 20
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
-
-const ENVELOPE = /<cross-session-message\b([^>]*)>([\s\S]*?)(?:<\/cross-session-message>|$)/
-const FROM_NAME = /\bfrom-name="([^"]*)"/
 
 export type LivePeer = {
   name: string
@@ -55,15 +50,6 @@ export const addEdit = (edits: LedgerEdit[], file: string, at: number): LedgerEd
   [...edits.filter(e => e.file !== file && at - e.at < EDIT_WINDOW_MS), { file, at }].slice(
     -EDITS_MAX,
   )
-
-export const parseInbound = (text: string, at: number): InboxItem | null => {
-  const envelope = ENVELOPE.exec(text)
-  if (!envelope) return null
-  const from = FROM_NAME.exec(envelope[1] ?? '')?.[1] ?? 'another session'
-  const body = (envelope[2] ?? '').trim()
-
-  return body === '' ? null : { from, text: body, at }
-}
 
 export const findConflicts = (
   peers: LivePeer[],

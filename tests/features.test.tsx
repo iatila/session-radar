@@ -7,7 +7,6 @@ import {
   findPeerEdit,
   findWaiting,
   normalizePath,
-  parseInbound,
   summarizeSpend,
 } from '../hooks/ledger'
 import type { LedgerFile } from '../types'
@@ -53,14 +52,6 @@ const ledger = (over: Partial<LedgerFile>): LedgerFile => ({
   waiting: null,
   updatedAt: 0,
   ...over,
-})
-
-test('a peer message envelope yields its sender and body', () => {
-  const text =
-    '<cross-session-message from="uds:/tmp/x" from-name="webshop-6d" from-mode="prompting">\nTests are green.\n</cross-session-message>'
-
-  expect(parseInbound(text, 5)).toEqual({ from: 'webshop-6d', text: 'Tests are green.', at: 5 })
-  expect(parseInbound('plain prompt', 5)).toBe(null)
 })
 
 test('edits keep the last 30 minutes, one entry per file', () => {

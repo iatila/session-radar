@@ -5,7 +5,7 @@ machine, with their usage and cost, and warn you when two of them may be
 editing the same file.
 
 <p align="center">
-  <img src="docs/pane.png" width="380" alt="The session-radar pane in VS Code: a conflict warning, this session, context and rate-limit rings, Claude, Codex and Antigravity tabs over the open sessions grouped by project, an inbox message, spend and token mix">
+  <img src="docs/pane.png" width="380" alt="The session-radar pane in VS Code: a conflict warning, this session, context and rate-limit rings, Claude, Codex and Antigravity tabs over the open sessions grouped by project, inbox conversations, spend, token mix and tool counts">
 </p>
 
 Agents can message each other with `SendMessage`, but only by peer name, and
@@ -23,6 +23,9 @@ in through a shared mailbox, and a message wakes the agent it is for.
 Accept the marketplace prompt and choose **user** scope. New sessions show the
 status line; the pane opens with `/radar`. Sessions already running pick it up
 when they next start.
+
+To update, open the `/plugin` menu, then restart any open sessions. See the
+[changelog](CHANGELOG.md) for what's new in each version.
 
 Requires a Claude Code release with mods (function hooks), an early-access
 feature. If the install rejects the hooks module, check `claude --version`.
@@ -47,6 +50,12 @@ feature. If the install rejects the hooks module, check `claude --version`.
   **Antigravity** tab, the last two once that agent shows up. Codex and
   Antigravity read and write through a small Node CLI; nothing runs in the
   background. Run `/radar setup` once. See [BRIDGE.md](BRIDGE.md).
+- **Threaded inbox.** One conversation per Claude session, Codex or
+  Antigravity, showing both sides. Open a thread to read messages in full and
+  reply inline. History with Codex and Antigravity is restored when you reopen
+  a session; history with other Claude sessions lasts until the session closes.
+
+  <img src="docs/inbox.png" width="380" alt="The Inbox card: a Claude session and Antigravity with one new message each, and an open conversation with Codex showing a review request, Codex's findings and a Reply button">
 - **Usage.** Context fill, 5-hour and 7-day rate limits, cost, turns, token mix
   and tool counts for this session, plus spend today and over 7 days across
   sessions.
@@ -69,11 +78,11 @@ the desktop app and the mobile app (Remote Control).
 | `/radar name` | Print this session's peer name and copy it |
 | `/radar rename` | Rename this session to `<folder>-<number>` |
 | `/radar peers` | List live sessions grouped by project |
-| `/radar inbox` | Print the latest messages and mark them read |
+| `/radar inbox` | Print the unread messages, or the last 5, and mark them read |
 | `/radar send <name> <text>` | Send a message to another session |
 | `/radar send codex <text>` | Send to Codex and wake it |
 | `/radar send antigravity <text>` | Send to Antigravity and wake it |
-| `/radar codex inbox` | Print the latest messages from Codex and mark them read (also `antigravity inbox`) |
+| `/radar codex inbox` | Print the unread messages from Codex, or the last 5, and mark them read (also `antigravity inbox`) |
 | `/radar codex status` | Show the mailbox: unread, last message, the conversation a message wakes (also `antigravity status`) |
 | `/radar setup` | Once: write the instructions Codex and Antigravity need to read and be woken (`setup remove` undoes it) |
 | `/radar status on` / `off` | Show or hide the status line |
@@ -151,8 +160,9 @@ node --test tests/cli.test.mjs
 claude --plugin-dir .
 ```
 
-`hooks/register.tsx` is the mod, `hooks/ledger.ts` the pure logic (message
-envelopes, conflicts, spend), `types/index.d.ts` the state types.
+`hooks/register.tsx` is the mod, `hooks/ledger.ts` and `hooks/inbox.ts` the
+pure logic (conflicts and spend; messages and conversations),
+`types/index.d.ts` the state types.
 `bridge/protocol.mjs` is the mailbox format, shared by the mod and
 `bridge/cli.mjs`, the CLI Codex and Antigravity run, which also wakes them;
 `skills/bridge` tells the Claude agent how to use it.

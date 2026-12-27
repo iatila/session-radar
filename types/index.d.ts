@@ -59,7 +59,21 @@ export type Tools = Record<string, ToolStat>
 
 export type View = 'all' | 'sessions' | 'usage' | 'tools'
 
-export type InboxItem = { from: string; text: string; at: number }
+/** One message of a conversation: received from `peer`, or sent to it. */
+export type InboxItem = {
+  id: string
+  peer: string
+  /** The address a Claude session's message came from, which a reply may name instead of `peer`. */
+  address: string | null
+  isSent: boolean
+  type: string
+  text: string
+  at: number
+  isUnread: boolean
+}
+
+/** The conversation open in the Inbox card, how many of its messages show, and which long ones show whole. */
+export type OpenConversation = { peer: string | null; shown: number; expanded: string[] }
 
 export type AgentTab = 'claude' | 'codex' | 'antigravity'
 
@@ -124,7 +138,8 @@ declare module 'claude-code' {
       isNotifyOn: boolean
       view: View
       inbox: Shaped<InboxItem[]>
-      inboxSeenAt: number
+      conversation: Shaped<OpenConversation>
+      isInboxAllShown: boolean
       conflicts: Shaped<Conflict[]>
       waiting: Shaped<WaitingSession[]>
       spend: Shaped<Spend>

@@ -78,9 +78,9 @@ A new message, one that answers nothing, starts a new chain.
 | Where | What |
 | --- | --- |
 | Pane, Sessions | A tab per agent, **Claude**, **Codex** and **Antigravity**. The Codex and Antigravity tabs appear once that agent has run the CLI or written to this session. Each shows whether a message wakes it here (●) and its conversations by project, with ✉ to write |
-| Pane, Inbox | Messages from Codex and Antigravity, with **↩ Reply** |
+| Pane, Inbox | One conversation per agent, with what each side wrote and **↩ Reply**. It holds what this session sent, what was sent to its name, and messages to `claude` that it received or answered |
 | `/radar send codex <text>`, `/radar send antigravity <text>` | Send, and wake the agent |
-| `/radar codex inbox`, `/radar antigravity inbox` | The latest messages from that agent, marked read |
+| `/radar codex inbox`, `/radar antigravity inbox` | The unread messages from that agent, or the last 5, marked read |
 | `/radar codex status`, `/radar antigravity status` | Mailbox folder, unread count, last message, the conversation a message wakes |
 | `/radar setup`, `/radar setup remove` | Write or remove the instructions and the Codex sandbox root (see Setup) |
 
@@ -88,6 +88,9 @@ A message from Codex or Antigravity to this session arrives as a
 notification, in the Inbox, and in the conversation as a message from the
 session-radar plugin. It is framed as another agent's words, not the user's,
 and says how to answer.
+
+An answer sent to the name a session had before `/radar rename` still reaches
+it, unless another open session now has that name.
 
 Messages that arrived while no session was open are picked up when one
 opens. Those older than 30 minutes go to the Inbox and notify, without

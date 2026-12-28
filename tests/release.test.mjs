@@ -63,6 +63,23 @@ test('the Settings tab and /config declare the same settings', async () => {
   }
 })
 
+test('every language has every text people read, with the same placeholders', async () => {
+  const { LOCALES } = await import('../hooks/i18n.ts')
+  const { SETTINGS, SETTING_GROUPS } = await import('../hooks/settings.ts')
+  const quoted = /(?<![\w.])t\(\s*(?:'((?:[^'\\\n]|\\.)*)'|"([^"\n]*)")/g
+  const inCode = [...mod.matchAll(quoted)].map(m => m[1] ?? m[2])
+  const inSettings = Object.values(SETTINGS).flatMap(s => [s.label, s.help])
+  const read = [...new Set([...inCode, ...inSettings, ...Object.values(SETTING_GROUPS)])]
+  const holes = value => (value.match(/\{\w+\}/g) ?? []).sort().join()
+
+  assert.ok(inCode.length > 80)
+  for (const [language, texts] of Object.entries(LOCALES)) {
+    assert.deepEqual(read.filter(key => !texts[key]?.trim()), [], `${language}: missing`)
+    for (const [key, value] of Object.entries(texts)) assert.equal(holes(value), holes(key), `${language}: ${key}`)
+    assert.deepEqual(Object.keys(texts), Object.keys(LOCALES.tr), `${language}: keys`)
+  }
+})
+
 test('every image and file the README links to exists', () => {
   const links = [...readme.matchAll(/(?:src="|\]\()(?!https?:|#)([^")#]+)/g)].map(m => m[1])
 

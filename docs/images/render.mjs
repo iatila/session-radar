@@ -61,9 +61,7 @@ mask:radial-gradient(closest-side,#000 30%,transparent)}
 .notes{width:340px;display:flex;flex-direction:column;gap:14px}
 .note{border-left:3px solid;border-radius:6px;padding:12px 16px;background:#16181fd9}
 .note h2{margin:0 0 4px;font-size:15px;color:#fff}.note p{margin:0;color:#a9adb8}
-.select,.input{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid #3c3c3c;border-radius:4px;background:#232326;padding:2px 9px;color:#ddd;align-self:flex-start;min-width:170px}
-.field{display:flex;gap:8px;align-items:center}
-.field .dim{align-self:center}
+.select{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid #3c3c3c;border-radius:4px;background:#232326;padding:2px 9px;color:#ddd;align-self:flex-start;min-width:170px}
 .stack{flex:1;display:flex;flex-direction:column;gap:14px}.stack .window{flex:none}
 .button,.dim{white-space:nowrap;font:inherit;border:1px solid #454545;border-radius:4px;padding:0 8px;flex-shrink:0;align-self:flex-start}
 .button{background:#0078d4;color:#fff}.dim{background:none;color:#9d9d9d}
@@ -137,9 +135,7 @@ function draw(node, isInline = false) {
     case 'Svg':
       return `<div>${props.source}</div>`
     case 'Select':
-      return `<div class="select"><span>${escape(props.value)}</span><span>▾</span></div>`
-    case 'Input':
-      return `<div class="field"><div class="input"><span>${escape(props.value)}</span></div><span class="dim">${escape(props.submitLabel)}</span></div>`
+      return `<div class="select"><span>${escape(props.options.find(o => o.value === props.value)?.label ?? props.value)}</span><span>▾</span></div>`
     default:
       throw new Error(`render.mjs cannot draw <${type}> yet`)
   }
@@ -206,7 +202,7 @@ const inboxHtml = ({ inbox }) =>
 
 const settingsHtml = ({ settings }) =>
   stage(
-    heading('Set it up in the pane', 'Every limit and switch on the Settings tab, saved where /config keeps them.') +
+    heading('Set it up in the pane', 'Every limit and switch on the Settings tab, saved for all your sessions.') +
       columns([
         frame('Settings', settings.children.slice(0, 2).map(child => draw(child)).join('') + pick(settings, ['card:settings-waking'])),
         frame('Settings', pick(settings, ['card:settings-notices'])),

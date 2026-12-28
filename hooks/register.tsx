@@ -55,12 +55,15 @@ import {
   typedText,
 } from './inbox'
 import type { Conversation } from './inbox'
+import { LANGUAGE_NAMES, detectLanguage, translate } from './i18n'
+import type { Language } from './i18n'
 import {
   SETTINGS,
   SETTING_GROUPS,
   SETTING_KEYS,
   isOn,
-  parseCount,
+  numberChoices,
+  numberLabel,
   readOverrides,
   readSettings,
 } from './settings'
@@ -272,6 +275,14 @@ const settingsRevision = atom({ plugin: 'session-radar', key: 'settingsRevision'
 let configured: Settings = readSettings({})
 let settings: Settings = configured
 
+// What the host shows, used while the Language setting is automatic.
+let hostLanguage: Language = 'en'
+
+const language = (): Language => (settings.language === 'auto' ? hostLanguage : (settings.language as Language))
+
+const t = (text: string, values?: Readonly<Record<string, string | number>>): string =>
+  translate(language(), text, values)
+
 const isStatusShown = async ($: EngineInterface): Promise<boolean> =>
   (await read($, isStatusOn)) ?? isOn(settings.statusLine)
 
@@ -346,12 +357,12 @@ const fmtDuration = (ms: number): string => {
 
 const fmtAge = (ms: number): string => {
   const m = Math.max(0, Math.floor(ms / 60_000))
-  if (m < 1) return 'just now'
-  if (m < 60) return `${m}m ago`
+  if (m < 1) return t('just now')
+  if (m < 60) return t('{n}m ago', { n: m })
   const h = Math.floor(m / 60)
-  if (h < 48) return `${h}h ago`
+  if (h < 48) return t('{n}h ago', { n: h })
 
-  return `${Math.floor(h / 24)}d ago`
+  return t('{n}d ago', { n: Math.floor(h / 24) })
 }
 
 // A session is often named after its tab title; the name is then not repeated beside it.
@@ -507,7 +518,7 @@ export const logoSvg = (size = 24): string => {
 }
 
 const limitLabel = (kind: string): string =>
-  ({ five_hour: '5h', seven_day: '7d', spend_limit: 'spend' })[kind] ?? kind
+  ({ five_hour: '5h', seven_day: '7d', spend_limit: t('spend') })[kind] ?? kind
 
 const basename = (path: string): string =>
   path.split(/[\\/]/).filter(Boolean).pop() ?? path
@@ -830,13 +841,13 @@ export const statusLine = (
     who.name === null && who.title === null ? null : `◆ ${who.name ?? who.title}`,
     u.contextPercent === null
       ? null
-      : `ctx ${miniBar(u.contextPercent)} ${u.contextPercent}%`,
+      : `${t('ctx')} ${miniBar(u.contextPercent)} ${u.contextPercent}%`,
     u.costUsd === null ? null : fmtUsd(u.costUsd),
     fiveHour === undefined ? null : `5h ${Math.round(fiveHour.percentUsed)}%`,
-    live.length === 0 ? null : `⇄ ${live.length} live${busy > 0 ? ` (${busy} busy)` : ''}`,
-    extra.waiting === undefined || extra.waiting === 0 ? null : `⏸ ${extra.waiting} waiting`,
+    live.length === 0 ? null : `⇄ ${t('{n} live', { n: live.length })}${busy > 0 ? ` (${t('{n} busy', { n: busy })})` : ''}`,
+    extra.waiting === undefined || extra.waiting === 0 ? null : `⏸ ${t('{n} waiting', { n: extra.waiting })}`,
     extra.unread === 0 ? null : `✉ ${extra.unread}`,
-    extra.conflicts === 0 ? null : `⚠ ${extra.conflicts} conflict${extra.conflicts > 1 ? 's' : ''}`,
+    extra.conflicts === 0 ? null : `⚠ ${t(extra.conflicts > 1 ? '{n} conflicts' : '{n} conflict', { n: extra.conflicts })}`,
   ].filter((p): p is string => p !== null)
 
   return parts.length === 0 ? undefined : parts.join('  │  ')
@@ -1044,7 +1055,7 @@ async function watch($: EngineInterface): Promise<void> {
       entry.status !== BUSY
     if (hasFinished) {
       const title = titleOf.get(entry.name)
-      await notify($, `${entry.name} finished${title ? `: ${title}` : ''}`)
+      await notify($, `${t('{name} finished', { name: entry.name })}${title ? `: ${title}` : ''}`)
     }
   }
 
@@ -1089,7 +1100,7 @@ async function watch($: EngineInterface): Promise<void> {
     if (seenWaiting.has(key)) continue
     seenWaiting.add(key)
     if (isFinishedEverywhere || normalizePath(w.cwd) === ownFolder) {
-      await notify($, `${w.name} needs you: ${w.message}`)
+      await notify($, t('{name} needs you: {message}', { name: w.name, message: w.message }))
     }
   }
   await refreshStatus($)
@@ -1097,8 +1108,12 @@ async function watch($: EngineInterface): Promise<void> {
 
 const conflictText = (c: Conflict): string =>
   c.kind === 'folder'
-    ? `${c.sessions.length} sessions are working in ${c.project} at once: ${c.sessions.join(', ')}`
-    : `${shortPath(c.target)} was edited by ${c.sessions.join(' and ')}`
+    ? t('{n} sessions are working in {project} at once: {names}', {
+        n: c.sessions.length,
+        project: c.project,
+        names: c.sessions.join(', '),
+      })
+    : t('{file} was edited by {names}', { file: shortPath(c.target), names: c.sessions.join(` ${t('and')} `) })
 
 async function sendMessage(
   $: EngineInterface,
@@ -1115,7 +1130,7 @@ async function sendMessage(
     return
   }
   const sent = await $.session.send({ to, text: body })
-  $.ui.toast(sent.isDelivered ? `Sent to ${to}` : `Not sent to ${to}: ${sent.reason}`)
+  $.ui.toast(sent.isDelivered ? t('Sent to {to}', { to }) : t('Not sent to {to}: {reason}', { to, reason: sent.reason }))
   if (sent.isDelivered) await update($, compose, () => null)
 }
 
@@ -1257,15 +1272,19 @@ async function sendToAgent(
 ): Promise<{ isSent: boolean; text: string }> {
   const root = await configRoot($)
   const left = await sendToBridge($, to, body)
-  if (root === null || left.id === null) return { isSent: false, text: `Not sent to ${to}: ${left.error}` }
+  if (root === null || left.id === null) {
+    return { isSent: false, text: t('Not sent to {to}: {reason}', { to, reason: String(left.error) }) }
+  }
+  const id = left.id
   if (!isOn(settings.liveDelivery)) {
-    return { isSent: true, text: `Left for ${to} in the mailbox (${left.id}). ${to} reads it when it next runs inbox.` }
+    return { isSent: true, text: t('Left for {to} in the mailbox ({id}). {to} reads it when it next runs inbox.', { to, id }) }
   }
   const live = await wakeAgent($, root, left.id)
+  const detail = String(live.detail)
   const said: Record<LiveResult['state'], string> = {
-    woken: `Woke ${to} with the message (${left.id}).`,
-    queued: `Queued into ${to}'s conversation (${left.id}): ${live.detail}`,
-    mailbox: `Left for ${to} in the mailbox (${left.id}): ${live.detail}`,
+    woken: t('Woke {to} with the message ({id}).', { to, id }),
+    queued: t("Queued into {to}'s conversation ({id}): {detail}", { to, id, detail }),
+    mailbox: t('Left for {to} in the mailbox ({id}): {detail}', { to, id, detail }),
   }
 
   return { isSent: true, text: said[live.state] }
@@ -1314,7 +1333,7 @@ const heldNote = (text: string): string =>
     text,
   ].join('\n')
 
-const heldToast = (peer: string): string => `${peer}: held, this session is asleep. It is read on your next turn.`
+const heldToast = (peer: string): string => t('{peer}: held, this session is asleep. It is read on your next turn.', { peer })
 
 // A message for this session goes into its own conversation as the plugin's
 // framed message, the way a peer's SendMessage wakes it, unless it is deep in
@@ -1383,7 +1402,7 @@ async function pollBridge($: EngineInterface): Promise<void> {
     const due = arrived.filter(m => now - Date.parse(m.timestamp) <= settings.wakeMaxAgeMinutes * MINUTE_MS)
     // Asked once: the first wake starts a turn, which the rest then join.
     if (due.length > 0 && (await isAsleep($))) {
-      for (const m of due) $.ui.toast(`${m.from}: held, this session is asleep. It waits in the Inbox.`)
+      for (const m of due) $.ui.toast(t('{peer}: held, this session is asleep. It waits in the Inbox.', { peer: m.from }))
     } else {
       for (const m of due) await wakeSelf($, root, m, bridgeName(who))
     }
@@ -1526,28 +1545,16 @@ async function changeSettings($: EngineInterface, changes: [SettingKey, string |
   try {
     await $.store.set(SETTINGS_KEY, saved)
   } catch (error) {
-    $.ui.toast(`Settings not saved: ${error instanceof Error ? error.message : String(error)}`)
+    $.ui.toast(t('Settings not saved: {reason}', { reason: error instanceof Error ? error.message : String(error) }))
 
     return
   }
   await applySettings($, readOverrides(saved))
 }
 
-async function typeSetting($: EngineInterface, key: SettingKey, text: string): Promise<void> {
-  const setting = SETTINGS[key]
-  if (setting.kind !== 'number') return
-  const value = parseCount(text, setting)
-  if (value === null) {
-    $.ui.toast(`${setting.label}: enter a whole number from ${setting.min} to ${setting.max}`)
-
-    return
-  }
-  await changeSettings($, [[key, value]])
-}
-
 async function renameSession($: EngineInterface, name: string): Promise<void> {
   const ran = await $.command.run({ command: 'rename', args: name })
-  $.ui.toast(ran.text ?? `Session renamed to ${name}`)
+  $.ui.toast(ran.text ?? t('Session renamed to {name}', { name }))
   await refreshAll($, true)
 }
 
@@ -1635,8 +1642,8 @@ async function copy(
   const isCopied = done.isCopied || (done.reason !== 'refused' && (await hostCopy($, text)))
   $.ui.toast(
     isCopied
-      ? `Copied ${text}`
-      : `${text} (clipboard not reachable here${done.isCopied ? '' : `: ${done.reason}`})`,
+      ? t('Copied {text}', { text })
+      : t('{text} (clipboard not reachable here{reason})', { text, reason: done.isCopied ? '' : `: ${done.reason}` }),
   )
 }
 
@@ -1687,6 +1694,10 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    hostLanguage = detectLanguage(
+      await $.env.get('VSCODE_NLS_CONFIG'),
+      (await $.env.get('LC_ALL')) || (await $.env.get('LANG')),
+    )
     await $.command.register({
       name: COMMAND,
       description:
@@ -1812,30 +1823,30 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     const spent = e.usage
     const atEnd = e.agentId === undefined ? await $.session.usage() : null
-    await update($, turns, t => {
+    await update($, turns, last => {
       if (e.agentId !== undefined) {
         return {
-          ...t,
-          agentTurns: t.agentTurns + 1,
-          agents: spent ? addTokens(t.agents, spent) : t.agents,
+          ...last,
+          agentTurns: last.agentTurns + 1,
+          agents: spent ? addTokens(last.agents, spent) : last.agents,
         }
       }
 
       return {
-        ...t,
+        ...last,
         history: [
-          ...t.history,
+          ...last.history,
           {
             ms: e.durationMs,
             contextPercent: atEnd?.context.percent ?? null,
             costUsd: atEnd?.cost?.usd ?? null,
           },
         ].slice(-HISTORY_MAX),
-        count: t.count + 1,
-        totalMs: t.totalMs + e.durationMs,
+        count: last.count + 1,
+        totalMs: last.totalMs + e.durationMs,
         lastMs: e.durationMs,
-        aborted: t.aborted + (e.isAborted ? 1 : 0),
-        main: spent ? addTokens(t.main, spent) : t.main,
+        aborted: last.aborted + (e.isAborted ? 1 : 0),
+        main: spent ? addTokens(last.main, spent) : last.main,
       }
     })
     if (e.agentId === undefined) {
@@ -1855,24 +1866,24 @@ export const register: Register = (on, options) => {
       await update($, isStatusOn, () => isShown)
       await refreshStatus($)
 
-      return { text: `Session radar status line ${isShown ? 'on' : 'off'}.` }
+      return { text: t(isShown ? 'Session radar status line on.' : 'Session radar status line off.') }
     }
 
     if (verb === 'notify') {
       const isWanted = arg !== 'off'
       await update($, isNotifyOn, () => isWanted)
 
-      return { text: `Session radar notifications ${isWanted ? 'on' : 'off'}.` }
+      return { text: t(isWanted ? 'Session radar notifications on.' : 'Session radar notifications off.') }
     }
 
     if (verb === 'send') {
       const to = arg ?? ''
       const body = e.args.trim().slice('send'.length).trim().slice(to.length).trim()
-      if (to === '' || body === '') return { text: 'Usage: /radar send <name|codex|antigravity> <message>' }
+      if (to === '' || body === '') return { text: t('Usage: /radar send <name|codex|antigravity> <message>') }
       if (isLiveAgent(to)) return { text: (await sendToAgent($, to, body)).text }
       const sent = await $.session.send({ to, text: body })
 
-      return { text: sent.isDelivered ? `Sent to ${to}.` : `Not sent to ${to}: ${sent.reason}` }
+      return { text: sent.isDelivered ? t('Sent to {to}.', { to }) : t('Not sent to {to}: {reason}', { to, reason: sent.reason }) }
     }
 
     if (isLiveAgent(verb)) {
@@ -1883,7 +1894,7 @@ export const register: Register = (on, options) => {
 
     if (verb === 'inbox') {
       const received = (await read($, inbox)).filter(i => !i.isSent)
-      if (received.length === 0) return { text: 'No messages from other sessions yet.' }
+      if (received.length === 0) return { text: t('No messages from other sessions yet.') }
       const shown = fromFirstUnread(received, i => i.isUnread, INBOX_SHOWN)
       const ids = new Set(shown.map(i => i.id))
       await markRead($, i => ids.has(i.id))
@@ -1900,12 +1911,15 @@ export const register: Register = (on, options) => {
       await refreshDirectory($, true)
       const who = await read($, identity)
       if (who.name === null) {
-        return { text: `Peer name unknown${who.error ? `: ${who.error}` : '.'}` }
+        return { text: `${t('Peer name unknown')}${who.error ? `: ${who.error}` : '.'}` }
       }
       await copy($, who.name, undefined)
 
       return {
-        text: `This session is ${who.name}${who.ref ? ` [${who.ref}]` : ''}. Other sessions message it with SendMessage to "${who.name}".`,
+        text: t('This session is {name}. Other sessions message it with SendMessage to "{to}".', {
+          name: `${who.name}${who.ref ? ` [${who.ref}]` : ''}`,
+          to: who.name,
+        }),
       }
     }
 
@@ -1921,14 +1935,14 @@ export const register: Register = (on, options) => {
       )
       $.clock.after(RENAME_DELAY_MS, () => background($, 'rename', renameSession($, name)))
 
-      return { text: `Renaming this session to ${name}…` }
+      return { text: t('Renaming this session to {name}…', { name }) }
     }
 
     if (verb === 'peers') {
       await refreshDirectory($, true)
       const { peers } = await read($, directory)
       const live = peers.filter(p => !p.isSelf && p.status !== OFFLINE)
-      if (live.length === 0) return { text: 'No other live sessions.' }
+      if (live.length === 0) return { text: t('No other live sessions.') }
 
       return {
         text: groupPeers(live)
@@ -1948,8 +1962,8 @@ export const register: Register = (on, options) => {
     await $.ui.open({ id: PANE, title: PANE_TITLE, focus: true })
     background($, 'refresh', refreshAll($, true))
 
-    return { text: 'Session radar opened.' }
-  }).catch(($, e, next) => ({ text: `Session radar failed: ${String(next.error)}` }))
+    return { text: t('Session radar opened.') }
+  }).catch(($, e, next) => ({ text: t('Session radar failed: {error}', { error: String(next.error) }) }))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const elements = $.ui.resolve(e)
@@ -1958,7 +1972,7 @@ export const register: Register = (on, options) => {
     const who = await read($, identity)
     const dir = await read($, directory)
     const u = await read($, usage)
-    const t = await read($, turns)
+    const turnStats = await read($, turns)
     const toolStats = await read($, tools)
     const isOffline = await read($, isOfflineShown)
     const isNotify = await isNotifying($)
@@ -1995,11 +2009,11 @@ export const register: Register = (on, options) => {
     const toolTotal = Object.values(toolStats).reduce((n, s) => n + s.calls, 0)
     const toolErrors = Object.values(toolStats).reduce((n, s) => n + s.errors, 0)
 
-    const all = addTokens(t.main, {
-      input_tokens: t.agents.input,
-      output_tokens: t.agents.output,
-      cache_read_input_tokens: t.agents.cacheRead,
-      cache_creation_input_tokens: t.agents.cacheWrite,
+    const all = addTokens(turnStats.main, {
+      input_tokens: turnStats.agents.input,
+      output_tokens: turnStats.agents.output,
+      cache_read_input_tokens: turnStats.agents.cacheRead,
+      cache_creation_input_tokens: turnStats.agents.cacheWrite,
     })
     const hit = cacheHitPercent(all)
 
@@ -2015,7 +2029,7 @@ export const register: Register = (on, options) => {
       >
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
           <Text size="caption" weight="semibold" dimColor>
-            {title.toUpperCase()}
+            {title.toLocaleUpperCase(language())}
           </Text>
           {aside}
         </Box>
@@ -2035,15 +2049,15 @@ export const register: Register = (on, options) => {
       <Box key={`compose:${to}`} flexDirection="column" paddingLeft={2}>
         <Input
           key="compose"
-          label={`Message to ${to}`}
-          placeholder="Write a message, Enter sends"
-          submitLabel="Send"
+          label={t('Message to {to}', { to })}
+          placeholder={t('Write a message, Enter sends')}
+          submitLabel={t('Send')}
           rows={2}
           autoFocus
           onSubmit={value => void sendMessage($, to, value)}
         />
         <Button key="compose:cancel" plain dimColor onPress={() => void update($, compose, () => null)}>
-          ✕ Cancel
+          ✕ {t('Cancel')}
         </Button>
       </Box>
     )
@@ -2064,7 +2078,11 @@ export const register: Register = (on, options) => {
             </Text>
             <Text size="caption" dimColor wrap="truncate-end">
               {'  '}
-              {[nameBeside(p.title, p.name), p.isSelf ? 'this session' : p.status, p.started]
+              {[
+                nameBeside(p.title, p.name),
+                p.isSelf ? t('this session') : p.status === null ? null : t(p.status),
+                p.startedAt === null ? null : fmtAge(now - p.startedAt),
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </Text>
@@ -2125,10 +2143,10 @@ export const register: Register = (on, options) => {
       const isReachable = conversations.some(a => sameProject(a.project, here))
       const last = talks.find(c => c.peer === agent)?.last
       const reach = !isOn(settings.liveDelivery)
-        ? 'mailbox · reads on inbox'
+        ? t('mailbox · reads on inbox')
         : isReachable
-          ? 'live · a message wakes it'
-          : 'mailbox · not seen in this project'
+          ? t('live · a message wakes it')
+          : t('mailbox · not seen in this project')
 
       return (
         <Box key={`row:${agent}`} flexDirection="column">
@@ -2146,7 +2164,7 @@ export const register: Register = (on, options) => {
               </Text>
               <Text size="caption" dimColor wrap="truncate-end">
                 {'  '}
-                {reach} · {last === undefined ? 'no message yet' : `last message ${fmtAge(now - last.at)}`}
+                {reach} · {last === undefined ? t('no message yet') : t('last message {age}', { age: fmtAge(now - last.at) })}
               </Text>
             </Box>
             <Button
@@ -2165,7 +2183,7 @@ export const register: Register = (on, options) => {
               <Text color={sameProject(a.project, here) ? 'success' : 'inactive'}>
                 {sameProject(a.project, here) ? '●' : '○'}
               </Text>{' '}
-              {basename(a.project)} · {a.thread.slice(0, 8)} · seen {fmtAge(now - a.seenAt)}
+              {basename(a.project)} · {a.thread.slice(0, 8)} · {t('seen {age}', { age: fmtAge(now - a.seenAt) })}
             </Text>
           ))}
         </Box>
@@ -2182,7 +2200,7 @@ export const register: Register = (on, options) => {
           paddingX={1}
         >
           <Text size="caption" weight="semibold" color="warning">
-            ⚠ {found.length === 1 ? 'POSSIBLE CONFLICT' : `${found.length} POSSIBLE CONFLICTS`}
+            ⚠ {found.length === 1 ? t('POSSIBLE CONFLICT') : t('{n} POSSIBLE CONFLICTS', { n: found.length })}
           </Text>
           {found.map(c => (
             <Text key={`alert:${conflictKey(c)}`} size="footnote" wrap="wrap">
@@ -2203,7 +2221,7 @@ export const register: Register = (on, options) => {
           paddingX={1}
         >
           <Text size="caption" weight="semibold" color="error">
-            ⏸ {blocked.length === 1 ? 'WAITING FOR YOU' : `${blocked.length} WAITING FOR YOU`}
+            ⏸ {blocked.length === 1 ? t('WAITING FOR YOU') : t('{n} WAITING FOR YOU', { n: blocked.length })}
           </Text>
           {blocked.map(w => (
             <Box key={`waiting:${waitingKey(w)}`} flexDirection="row" alignItems="center" gap={1}>
@@ -2242,7 +2260,7 @@ export const register: Register = (on, options) => {
         <Box key={`message:${i.id}`} flexDirection="column">
           <Text size="caption" dimColor wrap="truncate-end">
             <Text color={style.color}>{style.glyph}</Text>{' '}
-            <Text weight="semibold">{i.isSent ? 'this session' : i.peer}</Text>
+            <Text weight="semibold">{i.isSent ? t('this session') : i.peer}</Text>
             {i.type === DEFAULT_TYPE ? '' : ` · ${i.type}`} · {fmtAge(now - i.at)}
           </Text>
           <Box flexDirection="column" paddingLeft={2}>
@@ -2261,7 +2279,7 @@ export const register: Register = (on, options) => {
                   }))
                 }
               >
-                {isWhole ? '▴ Show less' : `▾ Show all (${fmtCount(i.text.length)} characters)`}
+                {isWhole ? `▴ ${t('Show less')}` : `▾ ${t('Show all ({n} characters)', { n: fmtCount(i.text.length) })}`}
               </Button>
             )}
           </Box>
@@ -2281,7 +2299,7 @@ export const register: Register = (on, options) => {
               dimColor
               onPress={() => void update($, openConversation, o => ({ ...o, shown: o.shown + MESSAGES_STEP }))}
             >
-              ↑ Show earlier ({hidden})
+              ↑ {t('Show earlier ({n})', { n: hidden })}
             </Button>
           )}
           {c.items.slice(hidden).map(messageRow)}
@@ -2289,7 +2307,7 @@ export const register: Register = (on, options) => {
             composer(c.peer)
           ) : (
             <Button key={`reply:${c.peer}`} plain onPress={() => void update($, compose, () => c.peer)}>
-              <Text color="#3987e5">↩</Text> Reply
+              <Text color="#3987e5">↩</Text> {t('Reply')}
             </Button>
           )}
         </Box>
@@ -2318,7 +2336,7 @@ export const register: Register = (on, options) => {
             >
               {isOpen ? '▾' : '▸'} <Text color={style.color}>{style.glyph}</Text>{' '}
               <Text weight={c.unread > 0 ? 'bold' : 'medium'}>{labelOf(c.peer)}</Text>
-              {c.unread > 0 ? <Text color="#3987e5"> ● {c.unread} new</Text> : ''}
+              {c.unread > 0 ? <Text color="#3987e5"> ● {t('{n} new', { n: c.unread })}</Text> : ''}
             </Button>
             <Text size="caption" dimColor>
               {fmtAge(now - c.last.at)}
@@ -2343,22 +2361,22 @@ export const register: Register = (on, options) => {
     )
     const inboxCard = card(
       'inbox',
-      unread > 0 ? `Inbox · ${unread} new` : 'Inbox',
+      unread > 0 ? t('Inbox · {n} new', { n: unread }) : t('Inbox'),
       unread > 0 ? (
         <Button key="inbox:read" plain dimColor onPress={() => void markRead($, () => true)}>
-          ✓ Mark read
+          ✓ {t('Mark read')}
         </Button>
       ) : null,
       <Box flexDirection="column" gap={1}>
         {talks.length === 0 && (
           <Text size="caption" dimColor>
-            Messages with other sessions, Codex and Antigravity show up here, one conversation each.
+            {t('Messages with other sessions, Codex and Antigravity show up here, one conversation each.')}
           </Text>
         )}
         {shownTalks.map(conversationRow)}
         {(isAllShown ? talks.length > CONVERSATIONS_SHOWN : talks.length > shownTalks.length) && (
           <Button key="inbox:all" plain dimColor onPress={() => void update($, isInboxAllShown, v => !v)}>
-            {isAllShown ? '▴ Show fewer' : `▾ Show all conversations (${talks.length})`}
+            {isAllShown ? `▴ ${t('Show fewer')}` : `▾ ${t('Show all conversations ({n})', { n: talks.length })}`}
           </Button>
         )}
       </Box>,
@@ -2367,9 +2385,9 @@ export const register: Register = (on, options) => {
     const topProject = costs.byProject[0]?.usd ?? 0
     const spendCard = card(
       'spend',
-      'Spend',
+      t('Spend'),
       <Text size="caption" dimColor>
-        {costs.sessions} session{costs.sessions === 1 ? '' : 's'} · 7 days
+        {t(costs.sessions === 1 ? '{n} session · 7 days' : '{n} sessions · 7 days', { n: costs.sessions })}
       </Text>,
       <Box flexDirection="column">
         <Box flexDirection="row" justifyContent="space-between" flexWrap="wrap" gap={1}>
@@ -2378,7 +2396,7 @@ export const register: Register = (on, options) => {
               {fmtUsd(costs.todayUsd)}
             </Text>
             <Text size="caption" dimColor>
-              Today
+              {t('Today')}
             </Text>
           </Box>
           <Box flexDirection="column">
@@ -2386,7 +2404,7 @@ export const register: Register = (on, options) => {
               {fmtUsd(costs.weekUsd)}
             </Text>
             <Text size="caption" dimColor>
-              Last 7 days
+              {t('Last 7 days')}
             </Text>
           </Box>
         </Box>
@@ -2415,11 +2433,11 @@ export const register: Register = (on, options) => {
           </Box>
         ))}
         <Text size="caption" dimColor>
-          Counts sessions that run session-radar.
+          {t('Counts sessions that run session-radar.')}
         </Text>
         {writeError && (
           <Text size="caption" color="warning" wrap="wrap">
-            ⚠ Could not save this session's spend and edits: {writeError}
+            ⚠ {t("Could not save this session's spend and edits: {error}", { error: writeError })}
           </Text>
         )}
       </Box>,
@@ -2427,16 +2445,16 @@ export const register: Register = (on, options) => {
 
     const sessions = card(
       'sessions',
-      `Sessions · ${live.length} live`,
+      t('Sessions · {n} live', { n: live.length }),
       busyCount > 0 ? (
         <Text size="caption" color="success">
-          ● {busyCount} busy
+          ● {t('{n} busy', { n: busyCount })}
         </Text>
       ) : null,
       <Box flexDirection="column" gap={1}>
         {agentTabRow}
         {isLiveAgent(shownTab) && agentPanel(shownTab)}
-        {shownTab === CLAUDE && groups.length === 0 && <Text dimColor>looking for sessions…</Text>}
+        {shownTab === CLAUDE && groups.length === 0 && <Text dimColor>{t('looking for sessions…')}</Text>}
         {shownTab === CLAUDE &&
           groups.map(g => (
             <Box key={`group:${g.project}`} flexDirection="column">
@@ -2453,7 +2471,7 @@ export const register: Register = (on, options) => {
             dimColor
             onPress={() => void update($, isOfflineShown, v => !v)}
           >
-            ○ {isOffline ? 'Hide offline' : `Show offline (${offlineCount})`}
+            ○ {isOffline ? t('Hide offline') : t('Show offline ({n})', { n: offlineCount })}
           </Button>
         )}
       </Box>,
@@ -2461,17 +2479,17 @@ export const register: Register = (on, options) => {
 
     const self = card(
       'self',
-      'This session',
+      t('This session'),
       <Text color="claude">◆</Text>,
       <Box flexDirection="column">
         <Text weight="semibold" wrap="truncate-end">
-          {who.title ?? who.name ?? 'name pending…'}
+          {who.title ?? who.name ?? t('name pending…')}
         </Text>
         <Text size="caption" dimColor wrap="truncate-end">
           {[
             nameBeside(who.title, who.name),
             model,
-            u.startedAt === null ? null : `up ${fmtDuration(now - u.startedAt)}`,
+            u.startedAt === null ? null : t('up {time}', { time: fmtDuration(now - u.startedAt) }),
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -2486,7 +2504,7 @@ export const register: Register = (on, options) => {
 
     const context = card(
       'context',
-      'Context',
+      t('Context'),
       u.contextPercent === null ? null : (
         <Text weight="semibold" color={levelColor(u.contextPercent)}>
           {u.contextPercent}%
@@ -2494,13 +2512,14 @@ export const register: Register = (on, options) => {
       ),
       u.contextPercent === null ? (
         <Text size="caption" dimColor>
-          no reading yet{u.contextWindow ? ` · window ${fmtCount(u.contextWindow)}` : ''}
+          {t('no reading yet')}
+          {u.contextWindow ? ` · ${t('window {n}', { n: fmtCount(u.contextWindow) })}` : ''}
         </Text>
       ) : (
         <Box flexDirection="column">
           <Text color={levelColor(u.contextPercent)}>{bar(u.contextPercent, barWidth)}</Text>
           <Text size="caption" dimColor>
-            {fmtCount(u.contextTokens ?? 0)} of {fmtCount(u.contextWindow ?? 0)} tokens
+            {t('{used} of {window} tokens', { used: fmtCount(u.contextTokens ?? 0), window: fmtCount(u.contextWindow ?? 0) })}
           </Text>
         </Box>
       ),
@@ -2508,16 +2527,16 @@ export const register: Register = (on, options) => {
 
     const spend = card(
       'spend',
-      'Usage',
+      t('Usage'),
       u.costUsd === null ? null : <Text weight="semibold">{fmtUsd(u.costUsd)}</Text>,
       <Box flexDirection="column">
         <Text size="caption" dimColor>
           {[
-            `${t.count} turns`,
-            t.count > 0 ? `avg ${fmtDuration(t.totalMs / t.count)}` : null,
-            t.count > 0 ? `last ${fmtDuration(t.lastMs)}` : null,
-            u.costUsd !== null && t.count > 0 ? `${fmtUsd(u.costUsd / t.count)}/turn` : null,
-            t.aborted > 0 ? `${t.aborted} interrupted` : null,
+            t('{n} turns', { n: turnStats.count }),
+            turnStats.count > 0 ? t('avg {time}', { time: fmtDuration(turnStats.totalMs / turnStats.count) }) : null,
+            turnStats.count > 0 ? t('last {time}', { time: fmtDuration(turnStats.lastMs) }) : null,
+            u.costUsd !== null && turnStats.count > 0 ? t('{usd}/turn', { usd: fmtUsd(u.costUsd / turnStats.count) }) : null,
+            turnStats.aborted > 0 ? t('{n} interrupted', { n: turnStats.aborted }) : null,
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -2528,7 +2547,7 @@ export const register: Register = (on, options) => {
           return (
             <Box key={`limit:${r.kind}`} flexDirection="column">
               <Box flexDirection="row" justifyContent="space-between">
-                <Text size="footnote">{limitLabel(r.kind)} limit</Text>
+                <Text size="footnote">{t('{name} limit', { name: limitLabel(r.kind) })}</Text>
                 <Text size="footnote" color={levelColor(r.percentUsed)}>
                   {r.percentUsed}%
                 </Text>
@@ -2536,7 +2555,7 @@ export const register: Register = (on, options) => {
               <Text color={levelColor(r.percentUsed)}>{bar(r.percentUsed, barWidth)}</Text>
               {left !== null && left > 0 && (
                 <Text size="caption" dimColor>
-                  resets in {fmtDuration(left)}
+                  {t('resets in {time}', { time: fmtDuration(left) })}
                 </Text>
               )}
             </Box>
@@ -2547,24 +2566,24 @@ export const register: Register = (on, options) => {
 
     const tokens = card(
       'tokens',
-      'Tokens',
-      hit === null ? null : <Text size="caption" dimColor>cache hit {hit}%</Text>,
+      t('Tokens'),
+      hit === null ? null : <Text size="caption" dimColor>{t('cache hit {n}%', { n: hit })}</Text>,
       <Box flexDirection="column">
         <Box flexDirection="row" justifyContent="space-between">
-          <Text size="footnote">input {fmtCount(all.input)}</Text>
-          <Text size="footnote">output {fmtCount(all.output)}</Text>
+          <Text size="footnote">{t('input')} {fmtCount(all.input)}</Text>
+          <Text size="footnote">{t('output')} {fmtCount(all.output)}</Text>
         </Box>
         <Box flexDirection="row" justifyContent="space-between">
           <Text size="footnote" dimColor>
-            cache read {fmtCount(all.cacheRead)}
+            {t('cache read')} {fmtCount(all.cacheRead)}
           </Text>
           <Text size="footnote" dimColor>
-            write {fmtCount(all.cacheWrite)}
+            {t('write')} {fmtCount(all.cacheWrite)}
           </Text>
         </Box>
-        {t.agentTurns > 0 && (
+        {turnStats.agentTurns > 0 && (
           <Text size="caption" dimColor>
-            subagents: {t.agentTurns} turns · output {fmtCount(t.agents.output)}
+            subagents: {turnStats.agentTurns} turns · output {fmtCount(turnStats.agents.output)}
           </Text>
         )}
       </Box>,
@@ -2572,14 +2591,15 @@ export const register: Register = (on, options) => {
 
     const toolCard = card(
       'tools',
-      'Tools',
+      t('Tools'),
       <Text size="caption" dimColor>
-        {toolTotal} calls{toolErrors > 0 ? ` · ${toolErrors} errors` : ''}
+        {t('{n} calls', { n: toolTotal })}
+        {toolErrors > 0 ? ` · ${t('{n} errors', { n: toolErrors })}` : ''}
       </Text>,
       <Box flexDirection="column">
         {toolRows.length === 0 && (
           <Text size="caption" dimColor>
-            no tool calls yet
+            {t('no tool calls yet')}
           </Text>
         )}
         {toolRows.map(([name, s]) => (
@@ -2588,8 +2608,8 @@ export const register: Register = (on, options) => {
               {name}
             </Text>
             <Text size="footnote">
-              {s.errors > 0 ? <Text color="error">{s.errors} err · </Text> : ''}
-              {s.denied > 0 ? <Text color="warning">{s.denied} denied · </Text> : ''}
+              {s.errors > 0 ? <Text color="error">{t('{n} err', { n: s.errors })} · </Text> : ''}
+              {s.denied > 0 ? <Text color="warning">{t('{n} denied', { n: s.denied })} · </Text> : ''}
               {s.calls}
             </Text>
           </Box>
@@ -2613,7 +2633,7 @@ export const register: Register = (on, options) => {
           </Text>
         </Box>
         <Text size="caption" dimColor>
-          {dir.refreshedAt === null ? '' : `updated ${fmtAge(now - dir.refreshedAt)}`}
+          {dir.refreshedAt === null ? '' : t('updated {age}', { age: fmtAge(now - dir.refreshedAt) })}
         </Text>
       </Box>
     )
@@ -2630,7 +2650,7 @@ export const register: Register = (on, options) => {
               onPress={() => void update($, view, () => tab.view)}
             >
               <Text color={shownView === tab.view ? undefined : tab.color}>{tab.glyph}</Text>{' '}
-              {tab.label}
+              {t(tab.label)}
               {tab.view === 'sessions' && unread > 0 ? ` ✉${unread}` : ''}
               {tab.view === 'sessions' && found.length > 0 ? ' ⚠' : ''}
             </Button>
@@ -2638,7 +2658,7 @@ export const register: Register = (on, options) => {
         </Box>
         <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
           <Button key="act:refresh" hotkey="r" plain dimColor onPress={() => background($, 'refresh', refreshAll($, true))}>
-            <Text color="#3987e5">⟳</Text> Refresh
+            <Text color="#3987e5">⟳</Text> {t('Refresh')}
           </Button>
           {who.name && (
             <Button
@@ -2648,7 +2668,7 @@ export const register: Register = (on, options) => {
               dimColor
               onPress={press => void copy($, who.name ?? '', press.surface)}
             >
-              <Text color="#199e70">⧉</Text> Copy name
+              <Text color="#199e70">⧉</Text> {t('Copy name')}
             </Button>
           )}
           <Button
@@ -2660,7 +2680,7 @@ export const register: Register = (on, options) => {
               void update($, isStatusOn, () => !isStatus).then(() => refreshStatus($))
             }
           >
-            <Text color="#9085e9">{isStatus ? '◉' : '○'}</Text> Status line
+            <Text color="#9085e9">{isStatus ? '◉' : '○'}</Text> {t('Status line')}
           </Button>
           <Button
             key="act:notify"
@@ -2669,7 +2689,7 @@ export const register: Register = (on, options) => {
             dimColor
             onPress={() => void update($, isNotifyOn, () => !isNotify)}
           >
-            <Text color="#d95926">{isNotify ? '◉' : '○'}</Text> Notify
+            <Text color="#d95926">{isNotify ? '◉' : '○'}</Text> {t('Notify')}
           </Button>
           <Button
             key="act:close"
@@ -2678,7 +2698,7 @@ export const register: Register = (on, options) => {
             dimColor
             onPress={() => void $.ui.close({ id: PANE })}
           >
-            ✕ Close
+            ✕ {t('Close')}
           </Button>
         </Box>
       </Box>
@@ -2690,40 +2710,40 @@ export const register: Register = (on, options) => {
     const settingRow = (key: SettingKey) => {
       const setting = SETTINGS[key]
       const value = settings[key]
+      const shownAs = (v: string | number): string => {
+        if (setting.kind === 'number') return numberLabel(setting, Number(v), t)
+
+        return key === 'language' && v !== 'auto' ? LANGUAGE_NAMES[v as Language] : t(String(v))
+      }
+      const offered =
+        setting.kind === 'number' ? numberChoices(setting, Number(value), Number(configured[key])) : setting.options
 
       return (
         <Box key={`setting:${key}`} flexDirection="column">
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={1}>
             <Box flexGrow={1} flexShrink={1}>
               <Text size="footnote" weight="medium" wrap="wrap">
-                {setting.label}
-                {value === setting.default ? '' : <Text color="#c28a00"> ● changed</Text>}
+                {t(setting.label)}
+                {value === setting.default ? '' : <Text color="#c28a00"> ● {t('changed')}</Text>}
               </Text>
             </Box>
             {value === configured[key] ? null : (
               <Button key={`reset:${key}`} plain dimColor onPress={() => void changeSettings($, [[key, undefined]])}>
-                ↺ {String(configured[key])}
+                ↺ {shownAs(configured[key])}
               </Button>
             )}
           </Box>
           <Text size="caption" dimColor wrap="wrap">
-            {setting.help}
+            {t(setting.help)}
           </Text>
-          {setting.kind === 'choice' ? (
-            <Select
-              key={`set:${key}`}
-              value={String(value)}
-              options={setting.options.map(o => ({ value: o, label: o }))}
-              onSelect={picked => void changeSettings($, [[key, picked]])}
-            />
-          ) : (
-            <Input
-              key={`set:${key}`}
-              value={String(value)}
-              submitLabel="Save"
-              onSubmit={typed => void typeSetting($, key, typed)}
-            />
-          )}
+          <Select
+            key={`set:${key}`}
+            value={String(value)}
+            options={offered.map(o => ({ value: String(o), label: shownAs(o) }))}
+            onSelect={picked =>
+              void changeSettings($, [[key, setting.kind === 'number' ? Number(picked) : picked]])
+            }
+          />
         </Box>
       )
     }
@@ -2731,7 +2751,7 @@ export const register: Register = (on, options) => {
     const settingCards = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(group =>
       card(
         `settings-${group}`,
-        SETTING_GROUPS[group],
+        t(SETTING_GROUPS[group]),
         null,
         <Box flexDirection="column" gap={1}>
           {SETTING_KEYS.filter(key => SETTINGS[key].group === group).map(settingRow)}
@@ -2741,16 +2761,16 @@ export const register: Register = (on, options) => {
     const settingsFooter = (
       <Box key="settings:footer" flexDirection="column" gap={1}>
         <Text size="caption" dimColor wrap="wrap">
-          Saved for every session on this computer. A value saved here goes over the one in /config.
+          {t('Saved for every session on this computer. A value saved here goes over the one in /config.')}
         </Text>
         {changed.length === 0 && (
           <Text size="caption" dimColor>
-            Everything is at its default.
+            {t('Everything is at its default.')}
           </Text>
         )}
         {saved.length > 0 && (
           <Button key="reset:all" plain dimColor onPress={() => void changeSettings($, saved.map(key => [key, undefined]))}>
-            ↺ Reset all ({saved.length})
+            ↺ {t('Reset all ({n})', { n: saved.length })}
           </Button>
         )}
       </Box>
@@ -2782,12 +2802,12 @@ export const register: Register = (on, options) => {
       const at = limitOf(kind)?.resetsAt
       const left = at ? Date.parse(at) - now : null
 
-      return left !== null && left > 0 ? `resets ${fmtDuration(left)}` : null
+      return left !== null && left > 0 ? t('resets {time}', { time: fmtDuration(left) }) : null
     }
     const gauges = [
       {
         key: 'context',
-        label: 'Context',
+        label: t('Context'),
         percent: u.contextPercent,
         sub:
           u.contextTokens === null || u.contextWindow === null
@@ -2798,34 +2818,34 @@ export const register: Register = (on, options) => {
         .filter(kind => limitOf(kind) !== undefined)
         .map(kind => ({
           key: kind,
-          label: `${limitLabel(kind)} limit`,
+          label: t('{name} limit', { name: limitLabel(kind) }),
           percent: limitOf(kind)?.percentUsed ?? null,
           sub: resetIn(kind),
         })),
     ]
     const tiles = [
-      { key: 'cost', label: 'Cost', value: u.costUsd === null ? '–' : fmtUsd(u.costUsd) },
-      { key: 'turns', label: 'Turns', value: String(t.count) },
+      { key: 'cost', label: t('Cost'), value: u.costUsd === null ? '–' : fmtUsd(u.costUsd) },
+      { key: 'turns', label: t('Turns'), value: String(turnStats.count) },
       {
         key: 'avg',
-        label: 'Avg turn',
-        value: t.count === 0 ? '–' : fmtDuration(t.totalMs / t.count),
+        label: t('Avg turn'),
+        value: turnStats.count === 0 ? '–' : fmtDuration(turnStats.totalMs / turnStats.count),
       },
       {
         key: 'per',
-        label: 'Per turn',
-        value: u.costUsd === null || t.count === 0 ? '–' : fmtUsd(u.costUsd / t.count),
+        label: t('Per turn'),
+        value: u.costUsd === null || turnStats.count === 0 ? '–' : fmtUsd(u.costUsd / turnStats.count),
       },
     ]
-    const contextTrend = sparkSvg(t.history.map(h => h.contextPercent))
-    const turnTimes = columnsSvg(t.history.map(h => h.ms))
+    const contextTrend = sparkSvg(turnStats.history.map(h => h.contextPercent))
+    const turnTimes = columnsSvg(turnStats.history.map(h => h.ms))
 
     const overview = card(
       'overview',
-      'Overview',
-      t.aborted > 0 ? (
+      t('Overview'),
+      turnStats.aborted > 0 ? (
         <Text size="caption" dimColor>
-          {t.aborted} interrupted
+          {t('{n} interrupted', { n: turnStats.aborted })}
         </Text>
       ) : null,
       <Box flexDirection="column" gap={1}>
@@ -2864,7 +2884,7 @@ export const register: Register = (on, options) => {
         {contextTrend && (
           <Box flexDirection="column">
             <Text size="caption" dimColor>
-              Context after each turn
+              {t('Context after each turn')}
             </Text>
             <Svg source={contextTrend} alt="Context fill after each turn" />
           </Box>
@@ -2872,7 +2892,7 @@ export const register: Register = (on, options) => {
         {turnTimes && (
           <Box flexDirection="column">
             <Text size="caption" dimColor>
-              Turn time · last {fmtDuration(t.lastMs)}
+              {t('Turn time · last {time}', { time: fmtDuration(turnStats.lastMs) })}
             </Text>
             <Svg source={turnTimes} alt="Duration of each turn" />
           </Box>
@@ -2881,24 +2901,24 @@ export const register: Register = (on, options) => {
     )
 
     const mix = [
-      { key: 'input', label: 'input', value: all.input, color: SERIES.input },
-      { key: 'output', label: 'output', value: all.output, color: SERIES.output },
-      { key: 'read', label: 'cache read', value: all.cacheRead, color: SERIES.cacheRead },
-      { key: 'write', label: 'cache write', value: all.cacheWrite, color: SERIES.cacheWrite },
+      { key: 'input', label: t('input'), value: all.input, color: SERIES.input },
+      { key: 'output', label: t('output'), value: all.output, color: SERIES.output },
+      { key: 'read', label: t('cache read'), value: all.cacheRead, color: SERIES.cacheRead },
+      { key: 'write', label: t('cache write'), value: all.cacheWrite, color: SERIES.cacheWrite },
     ]
     const mixBar = stackSvg(mix)
     const richTokens = card(
       'tokens',
-      'Tokens',
+      t('Tokens'),
       hit === null ? null : (
         <Text size="caption" dimColor>
-          cache hit {hit}%
+          {t('cache hit {n}%', { n: hit })}
         </Text>
       ),
       <Box flexDirection="column" gap={1}>
         {mixBar === null ? (
           <Text size="caption" dimColor>
-            no turns counted yet
+            {t('no turns counted yet')}
           </Text>
         ) : (
           <Svg source={mixBar} alt="Share of input, output, cache read and cache write tokens" />
@@ -2913,9 +2933,9 @@ export const register: Register = (on, options) => {
             </Text>
           ))}
         </Box>
-        {t.agentTurns > 0 && (
+        {turnStats.agentTurns > 0 && (
           <Text size="caption" dimColor>
-            subagents: {t.agentTurns} turns · output {fmtCount(t.agents.output)}
+            subagents: {turnStats.agentTurns} turns · output {fmtCount(turnStats.agents.output)}
           </Text>
         )}
       </Box>,
@@ -2924,9 +2944,10 @@ export const register: Register = (on, options) => {
     const busiest = toolRows[0]?.[1].calls ?? 0
     const richTools = card(
       'tools',
-      'Tools',
+      t('Tools'),
       <Text size="caption" dimColor>
-        {toolTotal} calls{toolErrors > 0 ? ` · ${toolErrors} errors` : ''}
+        {t('{n} calls', { n: toolTotal })}
+        {toolErrors > 0 ? ` · ${t('{n} errors', { n: toolErrors })}` : ''}
       </Text>,
       <Box flexDirection="column">
         {toolRows.length === 0 && (

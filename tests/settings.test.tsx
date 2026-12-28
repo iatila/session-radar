@@ -3,7 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { createMessage, encodeMessage, parseMessage, pushChainLimit } from '../bridge/protocol.mjs'
-import { SETTINGS, parseCount } from '../hooks/settings'
+import { detectLanguage, translate } from '../hooks/i18n'
+import { SETTINGS, numberChoices, numberLabel } from '../hooks/settings'
 
 const HOME = '/home/dev'
 const SELF_ID = '11111111-1111-4111-8111-111111111111'
@@ -79,7 +80,7 @@ function host(on: On, context: number): Host {
     return { text: e.text, context: [] }
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('turn.complete', () => ({}))
+  on('turn.complete', () => ({ text: 'ok' }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SELF_ID }))
   on('session.cwd', () => ({ value: '/work/webshop' }))
@@ -210,20 +211,17 @@ test('the Settings tab saves, applies at once and resets', async ($, on) => {
   await ui.press({ key: 'tab:settings' })
   expect(await ui.find({ type: 'Text', text: /Everything is at its default/ })).toBeTruthy()
 
-  await ui.input({ key: 'set:sleepContextTokens', text: '700k' })
-  await ui.input({ key: 'set:maxPushChain', text: '3' })
+  expect(await ui.find({ type: 'Input' })).toBeFalsy()
+  await ui.select({ key: 'set:sleepContextTokens', value: '800000' })
+  await ui.select({ key: 'set:maxPushChain', value: '4' })
   await ui.select({ key: 'set:statusLine', value: 'off' })
   await clock.settle()
   expect(await ui.find({ key: 'reset:sleepContextTokens' })).toBeTruthy()
   expect((await ui.find({ key: 'reset:all' }))?.text).toContain('(3)')
   expect(state.statuses.at(-1)).toBeUndefined()
-  expect(pushChainLimit(state.files.get(`${BRIDGE}/settings.json`) ?? null)).toBe(3)
+  expect(pushChainLimit(state.files.get(`${BRIDGE}/settings.json`) ?? null)).toBe(4)
   const woken = await $.session.receive({ origin: { kind: 'peer' }, text: PEER_TEXT })
   expect(woken.consumed).toBeUndefined()
-
-  await ui.input({ key: 'set:warnPercent', text: 'soon' })
-  expect((await ui.find({ key: 'reset:all' }))?.text).toContain('(3)')
-  expect(state.toasts.at(-1)).toContain('from 1 to 100')
 
   await ui.press({ key: 'reset:all' })
   await clock.settle()
@@ -251,10 +249,69 @@ test('a value saved by another session is picked up; a broken one is ignored', a
   await ui.unmount()
 })
 
-test('typed numbers accept separators and k or m, inside the range', () => {
+test('the pane follows the chosen language', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  mock.store(on, { settings: { language: 'tr' } })
+  const state = host(on, SMALL)
+  await $.session.start(OPEN)
+  await clock.settle()
+
+  const ui = await $.ui.mount(PANE)
+  expect(await ui.find({ type: 'Text', text: /GELEN KUTUSU/ })).toBeTruthy()
+  await ui.press({ key: 'tab:settings' })
+  expect(await ui.find({ type: 'Text', text: /MESAJLAR VE UYANDIRMA/ })).toBeTruthy()
+  await ui.select({ key: 'set:language', value: 'en' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /MESSAGES AND WAKING/ })).toBeTruthy()
+  expect(state.statuses.at(-1) ?? '').not.toContain('bağlam')
+  await ui.unmount()
+})
+
+test('automatic follows the VS Code display language, else the system locale', () => {
+  expect(detectLanguage('{"resolvedLanguage":"tr","userLocale":"tr-tr"}', 'en_US')).toBe('tr')
+  expect(detectLanguage('{"resolvedLanguage":"en","osLocale":"tr"}', 'tr_TR.UTF-8')).toBe('en')
+  expect(detectLanguage(undefined, 'pt_BR.UTF-8')).toBe('pt-br')
+  expect(['zh-cn', 'zh-Hant', 'zh_HK', 'de-AT', 'sv-se', 'C'].map(l => detectLanguage(undefined, l))).toEqual([
+    'zh-cn',
+    'zh-tw',
+    'zh-tw',
+    'de',
+    'en',
+    'en',
+  ])
+  expect(detectLanguage('{', undefined)).toBe('en')
+  expect(translate('tr', '{n} new', { n: 2 })).toBe('2 yeni')
+  expect(translate('tr', 'not listed {n}', { n: 1 })).toBe('not listed 1')
+})
+
+test('a finished turn is counted and charted', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  mock.store(on)
+  host(on, SMALL)
+  await $.session.start(OPEN)
+  await clock.settle()
+  for (const durationMs of [2_000, 4_000]) {
+    await $.turn.complete({ reason: 'answer', isAborted: false, answer: 'ok', text: 'ok', durationMs } as never)
+  }
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'tab:usage' })
+  expect(await ui.find({ type: 'Text', text: /^2$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Turn time · last 4s/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('numbers are offered as a list, with a value set elsewhere kept in it', () => {
   const tokens = SETTINGS.sleepContextTokens
 
-  expect(['500000', '500_000', '500k', '1M', ' 0 '].map(t => parseCount(t, tokens))).toEqual([500_000, 500_000, 500_000, 1_000_000, 0])
-  expect(['', '1.5m', '-1', '11m', 'ten'].map(t => parseCount(t, tokens))).toEqual([null, null, null, null, null])
+  expect([0, 500_000, 1_000_000, 1234].map(v => numberLabel(tokens, v))).toEqual(['any size', '500k', '1M', '1234'])
+  expect(numberLabel(SETTINGS.sleepAfterMinutes, 0)).toBe('off')
+  expect(numberLabel(SETTINGS.warnPercent, 60)).toBe('60%')
+  expect(numberChoices(SETTINGS.warnPercent, 65, 60)).toEqual([40, 50, 60, 65, 70, 80, 90])
+  for (const setting of Object.values(SETTINGS)) {
+    if (setting.kind !== 'number') continue
+    expect(setting.choices).toContain(setting.default)
+    expect(setting.choices.every(v => v >= setting.min && v <= setting.max)).toBe(true)
+  }
   expect([null, '{', '{"maxPushChain":0}', '{"maxPushChain":"4"}', '{"maxPushChain":4}'].map(pushChainLimit)).toEqual([12, 12, 12, 12, 4])
 })

@@ -54,6 +54,11 @@ feature. If the install rejects the hooks module, check `claude --version`.
   again. A session idle for over an hour with more than 500,000 tokens in
   context is not woken by a message from another agent: the notification still
   appears, and the message waits. Both limits are settings.
+- **Your language.** The pane, status line and notices follow your VS Code
+  display language: English, Turkish, German, French, Spanish, Italian,
+  Portuguese (Brazil), Russian, Chinese (Simplified and Traditional), Japanese,
+  Korean, Polish and Czech. The translations are machine-made; corrections are
+  welcome.
 - **Settings in the pane.** The **Settings** tab changes every limit and switch,
   marks what differs from the default and resets it.
 
@@ -104,20 +109,21 @@ status line and notifications.
 
 On the pane's **Settings** tab. A value saved there holds for every session on
 this computer within 10 seconds, and goes over the value in `/config`, where the
-same fields are listed; **↺** returns to it. Numbers accept `500000`, `500_000`
-or `500k`.
+same fields are listed; **↺** returns to it. Every value is picked from a list,
+so nothing invalid can be entered; for one that is not listed, use `/config`.
 
 | Setting | Values | Description |
 | --- | --- | --- |
 | Wake agents with messages | `on` (default), `off` | Put a mailbox message straight into the receiving agent's conversation; off leaves it in the mailbox |
 | Sleep after idle (minutes) | `60` (default), 0 to 10080 | A session idle longer than this, with a context above the size below, is not woken by another agent's message. 0 turns this off |
-| Large session above (tokens) | `500000` (default), 0 to 10000000 | The context size the rule above starts at. 0 counts any size |
+| Large session above (tokens) | `500000` (default), 0 to 1000000 | The context size the rule above starts at. 0 counts any size |
 | Wake for messages up to (minutes) | `30` (default), 1 to 10080 | An older mailbox message goes to the Inbox and notifies, without starting a turn |
 | Replies in a row | `12` (default), 1 to 100 | After this many, the next reply waits in the mailbox, so two agents cannot keep each other busy |
 | Warn agents about edit conflicts | `on` (default), `off` | Refuse the first edit of a file another working session just edited |
 | Conflict window (minutes) | `30` (default), 1 to 1440 | How long an edit counts as recent |
 | Finished notices | `this-project` (default), `all-projects` | Whether finished and needs-you notices cover only this session's project folder or every open session |
 | Notifications | `on` (default), `off` | What a session starts with; `/radar notify` changes one session |
+| Language | `auto` (default), `en`, `tr`, `de`, `fr`, `es`, `it`, `pt-br`, `ru`, `zh-cn`, `zh-tw`, `ja`, `ko`, `pl`, `cs` | The pane, status line and notices. `auto` follows the VS Code display language, or the system locale outside VS Code |
 | Status line | `on` (default), `off` | What a session starts with; `/radar status` changes one session |
 | Amber from (%) | `60` (default), 1 to 100 | Context fill and rate limits turn amber here |
 | Red from (%) | `85` (default), 1 to 100 | Context fill and rate limits turn red here |
@@ -198,7 +204,8 @@ claude --plugin-dir .
 
 `hooks/register.tsx` is the mod, `hooks/ledger.ts` and `hooks/inbox.ts` the
 pure logic (conflicts and spend; messages and conversations),
-`hooks/settings.ts` the settings the pane lists, `types/index.d.ts` the state
+`hooks/settings.ts` the settings the pane lists, `hooks/i18n.ts` and
+`hooks/locales/` the translations, `types/index.d.ts` the state
 types.
 `bridge/protocol.mjs` is the mailbox format, shared by the mod and
 `bridge/cli.mjs`, the CLI Codex and Antigravity run, which also wakes them;

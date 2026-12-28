@@ -10,6 +10,7 @@ maintainer's checklist.
 | --- | --- |
 | Anything users notice | `CHANGELOG.md`, under **Unreleased** |
 | A `/radar` command | `description` and `argumentHint` in `hooks/register.tsx`; **Commands** in `README.md`; `BRIDGE.md` for Codex and Antigravity commands |
+| A text people read | the same key in every file in `hooks/locales/` (the release test compares them) |
 | A setting | `hooks/settings.ts` and `userConfig` in `.claude-plugin/plugin.json` (the release test compares them); **Settings** in `README.md` |
 | The pane or the status line | The images (see below) and their alt text in `README.md` |
 | What the plugin reads, writes or runs | **How it works** and **Limitations** in `README.md`; **Security** in `BRIDGE.md`; **What a change must keep** in `CONTRIBUTING.md` |

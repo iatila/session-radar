@@ -16,6 +16,10 @@ an existing setup is listed under **Changed**.
   for it. You are still notified. A mailbox message waits in the mailbox; a
   Claude session's message is read on the next turn you start. Both limits are
   settings, and 0 minutes turns the rule off.
+- **14 languages.** The pane, status line, toasts, notifications and command
+  replies follow the VS Code display language, or the **Language** setting:
+  one for each VS Code language pack. The translations are machine-made. Text
+  that agents read stays English.
 - **Settings tab** in the pane (key `5`): every setting with its default, a mark
   on changed values and reset buttons. A value saved there holds for every
   session and goes over the one in `/config`.

@@ -21,11 +21,11 @@ import {
   ANTIGRAVITY,
   AGENTS_DIR,
   BRIDGE_DIR,
+  BRIDGE_SETTINGS,
   CLAUDE,
   CODEX,
   ID_PATTERN,
   LIVE_AGENTS,
-  MAX_PUSH_CHAIN,
   MESSAGES_DIR,
   MESSAGE_SUFFIX,
   TMP_SUFFIX,
@@ -35,9 +35,11 @@ import {
   createMessage,
   createPresence,
   detectAgent,
+  historyDays,
   encodeMessage,
   isFor,
   messageFile,
+  pushChainLimit,
   normalizeProject,
   parseMessage,
   parsePresence,
@@ -79,7 +81,6 @@ sandbox write to the mailbox; "setup --remove" takes all of it out again.`
 
 const RENAME_TRIES = 8
 const RENAME_WAIT_MS = 25
-const READ_KEEP_DAYS = 30
 const DAY_MS = 86_400_000
 const EXIT_USAGE = 2
 const EXIT_FAILED = 1
@@ -120,6 +121,12 @@ const bridgeRoot = () => {
 }
 
 const messagesDir = () => join(bridgeRoot(), MESSAGES_DIR)
+
+const readBridgeSettings = () => {
+  const file = join(bridgeRoot(), BRIDGE_SETTINGS)
+
+  return existsSync(file) ? readFileSync(file, 'utf8') : null
+}
 const agentsDir = () => join(bridgeRoot(), AGENTS_DIR)
 
 const sleepSync = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -194,7 +201,7 @@ function loadMessage(id) {
 }
 
 function pruneOld(now) {
-  const cutoff = now - READ_KEEP_DAYS * DAY_MS
+  const cutoff = now - historyDays(readBridgeSettings()) * DAY_MS
   for (const m of readAll()) {
     if (m.status === 'read' && Date.parse(m.timestamp) < cutoff) {
       rmSync(join(messagesDir(), messageFile(m.id)), { force: true })
@@ -359,8 +366,9 @@ async function pushLive(message, self) {
   if (!LIVE_AGENTS.includes(message.to)) return result(null, MAILBOX, `${message.to} reads the mailbox itself`)
   if (process.env[LIVE_ENV] === LIVE_OFF) return result(null, MAILBOX, `live delivery is off (${LIVE_ENV}=${LIVE_OFF})`)
   if (message.status === 'read') return result(null, MAILBOX, 'it was already read')
-  const depth = await chainDepth(message, loadMessage)
-  if (depth >= MAX_PUSH_CHAIN) {
+  const limit = pushChainLimit(readBridgeSettings())
+  const depth = await chainDepth(message, loadMessage, limit)
+  if (depth >= limit) {
     return result(null, MAILBOX, `it is reply ${depth} in a row, so it waits in the mailbox to keep the agents from looping`)
   }
   const target = pickPresence(readPresences(), message.to, message.project)

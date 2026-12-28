@@ -2,6 +2,7 @@ import type {
   Conflict,
   LedgerEdit,
   LedgerFile,
+  MonthSpend,
   PeerEdit,
   Spend,
   Waiting,
@@ -34,6 +35,22 @@ export const dayKey = (ms: number, offsetMinutes: number): string =>
 export const lastDays = (ms: number, offsetMinutes: number, count: number): string[] =>
   Array.from({ length: count }, (_, i) => dayKey(ms - i * 86_400_000, offsetMinutes))
 
+/** The day folders that can hold something younger than `windowMs`. */
+export const daysSince = (now: number, offsetMinutes: number, windowMs: number): string[] => [
+  ...new Set([dayKey(now - windowMs, offsetMinutes), dayKey(now, offsetMinutes)]),
+]
+
+/** One entry per session across day folders: every edit, and the latest day's question. */
+export const mergeBySession = (ledgers: LedgerFile[]): LedgerFile[] => {
+  const bySession = new Map<string, LedgerFile>()
+  for (const ledger of [...ledgers].sort((a, b) => a.updatedAt - b.updatedAt)) {
+    const before = bySession.get(ledger.sessionId)
+    bySession.set(ledger.sessionId, { ...ledger, edits: [...(before?.edits ?? []), ...ledger.edits] })
+  }
+
+  return [...bySession.values()]
+}
+
 export const normalizePath = (path: string): string => {
   const slashed = path.replace(/\\/g, '/')
 
@@ -46,16 +63,20 @@ export const shortPath = (path: string): string => {
   return parts.length <= 2 ? parts.join('/') : `…/${parts.slice(-2).join('/')}`
 }
 
-export const addEdit = (edits: LedgerEdit[], file: string, at: number): LedgerEdit[] =>
-  [...edits.filter(e => e.file !== file && at - e.at < EDIT_WINDOW_MS), { file, at }].slice(
-    -EDITS_MAX,
-  )
+export const addEdit = (
+  edits: LedgerEdit[],
+  file: string,
+  at: number,
+  windowMs = EDIT_WINDOW_MS,
+): LedgerEdit[] =>
+  [...edits.filter(e => e.file !== file && at - e.at < windowMs), { file, at }].slice(-EDITS_MAX)
 
 export const findConflicts = (
   peers: LivePeer[],
   ledgers: LedgerFile[],
   now: number,
   busy: string,
+  windowMs = EDIT_WINDOW_MS,
 ): Conflict[] => {
   const conflicts: Conflict[] = []
   const live = peers.filter(p => p.cwd !== null)
@@ -81,7 +102,7 @@ export const findConflicts = (
     const peer = nameOf.get(ledger.sessionId)
     if (!peer) continue
     for (const edit of ledger.edits) {
-      if (now - edit.at > EDIT_WINDOW_MS) continue
+      if (now - edit.at > windowMs) continue
       byFile.set(edit.file, (byFile.get(edit.file) ?? new Set()).add(peer.name))
     }
   }
@@ -111,6 +132,7 @@ export const findPeerEdit = (
   file: string,
   now: number,
   busy: string,
+  windowMs = EDIT_WINDOW_MS,
 ): PeerEdit | null => {
   const working = new Map(registry.filter(r => r.status === busy).map(r => [r.sessionId, r.name]))
   let latest: PeerEdit | null = null
@@ -118,7 +140,7 @@ export const findPeerEdit = (
     const name = working.get(ledger.sessionId)
     if (ledger.sessionId === selfId || name === undefined) continue
     for (const edit of ledger.edits) {
-      if (edit.file !== file || now - edit.at > EDIT_WINDOW_MS) continue
+      if (edit.file !== file || now - edit.at > windowMs) continue
       if (latest === null || edit.at > latest.at) {
         latest = { name, sessionId: ledger.sessionId, at: edit.at }
       }
@@ -171,10 +193,39 @@ const toWaiting = (value: unknown): Waiting | null => {
     : null
 }
 
+/** The first day of the calendar month `back` months before the one `day` is in. */
+export const monthStart = (day: string, back: number): string =>
+  new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1 - back, 1)).toISOString().slice(0, 10)
+
+const MONTH_RANGES = [
+  { range: 'thisMonth', first: 0, last: 0 },
+  { range: 'lastMonth', first: 1, last: 1 },
+  { range: 'threeMonths', first: 2, last: 0 },
+] as const
+
+export const OLDEST_MONTH_BACK = 2
+
+// A range with no records at all is left out: it would read as nothing spent.
+export const summarizeMonths = (
+  totals: ReadonlyMap<string, number>,
+  firstDay: string | null,
+  today: string,
+): MonthSpend[] =>
+  MONTH_RANGES.flatMap(({ range, first, last }) => {
+    const start = monthStart(today, first)
+    const end = monthStart(today, last - 1)
+    if (firstDay === null || firstDay >= end) return []
+    let usd = 0
+    for (const [day, value] of totals) if (day >= start && day < end) usd += value
+
+    return [{ range, usd, from: firstDay > start ? firstDay : null }]
+  })
+
 export const summarizeSpend = (
   ledgers: LedgerFile[],
   today: string,
   now: number,
+  months: MonthSpend[] = [],
 ): Spend => {
   const projects = new Map<string, number>()
   let todayUsd = 0
@@ -195,6 +246,7 @@ export const summarizeSpend = (
       .map(([project, usd]) => ({ project, usd }))
       .sort((a, b) => b.usd - a.usd),
     sessions: sessions.size,
+    months,
     updatedAt: now,
   }
 }

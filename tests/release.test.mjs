@@ -44,8 +44,39 @@ test('every setting is in the README table with its values', () => {
   for (const setting of Object.values(plugin.userConfig)) {
     const row = rows.find(r => r.startsWith(`| ${setting.title} |`))
     assert.ok(row, `README Settings: ${setting.title}`)
-    for (const value of setting.options) assert.ok(row.includes(`\`${value}\``), `${setting.title}: ${value}`)
+    for (const value of setting.options ?? []) assert.ok(row.includes(`\`${value}\``), `${setting.title}: ${value}`)
+    if (setting.type === 'number') assert.ok(row.includes(`${setting.min} to ${setting.max}`), `${setting.title}: range`)
     assert.ok(row.includes(`\`${setting.default}\` (default)`), `${setting.title}: default`)
+  }
+})
+
+test('the Settings tab and /config declare the same settings', async () => {
+  const { SETTINGS } = await import('../hooks/settings.ts')
+
+  assert.deepEqual(Object.keys(plugin.userConfig), Object.keys(SETTINGS))
+  for (const [key, setting] of Object.entries(SETTINGS)) {
+    const field = plugin.userConfig[key]
+    assert.equal(field.title, setting.label, key)
+    assert.equal(field.default, setting.default, key)
+    if (setting.kind === 'choice') assert.deepEqual(field.options, [...setting.options], key)
+    else assert.deepEqual([field.type, field.min, field.max], ['number', setting.min, setting.max], key)
+  }
+})
+
+test('every language has every text people read, with the same placeholders', async () => {
+  const { LOCALES } = await import('../hooks/i18n.ts')
+  const { SETTINGS, SETTING_GROUPS } = await import('../hooks/settings.ts')
+  const quoted = /(?<![\w.])t\(\s*(?:'((?:[^'\\\n]|\\.)*)'|"([^"\n]*)")/g
+  const inCode = [...mod.matchAll(quoted)].map(m => m[1] ?? m[2])
+  const inSettings = Object.values(SETTINGS).flatMap(s => [s.label, s.help])
+  const read = [...new Set([...inCode, ...inSettings, ...Object.values(SETTING_GROUPS)])]
+  const holes = value => (value.match(/\{\w+\}/g) ?? []).sort().join()
+
+  assert.ok(inCode.length > 80)
+  for (const [language, texts] of Object.entries(LOCALES)) {
+    assert.deepEqual(read.filter(key => !texts[key]?.trim()), [], `${language}: missing`)
+    for (const [key, value] of Object.entries(texts)) assert.equal(holes(value), holes(key), `${language}: ${key}`)
+    assert.deepEqual(Object.keys(texts), Object.keys(LOCALES.tr), `${language}: keys`)
   }
 })
 

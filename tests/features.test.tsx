@@ -99,6 +99,7 @@ test('spend sums today by project and the whole week', () => {
   )
 
   expect(spent).toEqual({
+    months: [],
     todayUsd: 3,
     weekUsd: 7,
     byProject: [

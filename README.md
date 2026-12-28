@@ -5,7 +5,7 @@ machine, with their usage and cost, and warn you when two of them may be
 editing the same file.
 
 <p align="center">
-  <img src="docs/pane.png" width="380" alt="The session-radar pane in VS Code: a conflict warning, this session, context and rate-limit rings, Claude, Codex and Antigravity tabs over the open sessions grouped by project, inbox conversations, spend, token mix and tool counts">
+  <img src="docs/pane.png" width="900" alt="The session-radar pane laid out in three columns: a conflict warning, this session, context and rate-limit rings; the open sessions grouped by project under Claude, Codex and Antigravity tabs, and the inbox; spend, token mix and tool counts">
 </p>
 
 Agents can message each other with `SendMessage`, but only by peer name, and
@@ -36,8 +36,9 @@ feature. If the install rejects the hooks module, check `claude --version`.
   title, peer name, busy or idle status and age. Copy a name, or send a message
   from the pane (no model call).
 - **Conflict warnings.** An amber card and a notification appear when two
-  sessions are busy in the same folder, or edited the same file in the last 30
-  minutes. A session about to edit a file that another working session changed
+  sessions edited the same file in the last 30 minutes. A separate **Same
+  folder** note, which you can turn off, says when several sessions are busy in
+  one folder. A session about to edit a file that another working session changed
   moments ago has that first edit refused once, naming the other session; the
   same edit repeated goes through.
 - **Notifications.** When another session finishes, stops on a permission
@@ -50,15 +51,29 @@ feature. If the install rejects the hooks module, check `claude --version`.
   **Antigravity** tab, the last two once that agent shows up. Codex and
   Antigravity read and write through a small Node CLI; nothing runs in the
   background. Run `/radar setup` once. See [BRIDGE.md](BRIDGE.md).
+- **Sleeping sessions stay asleep.** Waking a session reads its whole context
+  again. A session idle for over an hour with more than 500,000 tokens in
+  context is not woken by a message from another agent: the notification still
+  appears, and the message waits. Both limits are settings.
+- **Your language.** The pane, status line and notices follow your VS Code
+  display language: English, Turkish, German, French, Spanish, Italian,
+  Portuguese (Brazil), Russian, Chinese (Simplified and Traditional), Japanese,
+  Korean, Polish and Czech. The translations are machine-made; corrections are
+  welcome.
+- **Settings in the pane.** The **Settings** tab changes every limit and switch,
+  marks what differs from the default and resets it.
+
+  <img src="docs/settings.png" width="900" alt="The Settings tab in three columns: messages and waking, warnings and notices, display, with one changed value offering a reset to its default">
 - **Threaded inbox.** One conversation per Claude session, Codex or
   Antigravity, showing both sides. Open a thread to read messages in full and
   reply inline. History with Codex and Antigravity is restored when you reopen
   a session; history with other Claude sessions lasts until the session closes.
 
-  <img src="docs/inbox.png" width="380" alt="The Inbox card: a Claude session and Antigravity with one new message each, and an open conversation with Codex showing a review request, Codex's findings and a Reply button">
+  <img src="docs/inbox.png" width="700" alt="The Inbox card: a Claude session and Antigravity with one new message each, and an open conversation with Codex showing a review request, Codex's findings and a Reply button">
 - **Usage.** Context fill, 5-hour and 7-day rate limits, cost, turns, token mix
-  and tool counts for this session, plus spend today and over 7 days across
-  sessions.
+  and tool counts for this session, plus spend across sessions: today, the last
+  7 days, this month, last month and the last 3 months. Money figures are
+  Claude Code's own estimates, not a bill.
 - **Status line.** One line under the prompt:
 
 <img src="docs/statusline.png" alt="Status line: webshop-04, context 42 %, $4.67, 5h limit 23 %, 3 live sessions with 1 busy, 2 unread messages, 1 conflict">
@@ -88,19 +103,34 @@ the desktop app and the mobile app (Remote Control).
 | `/radar status on` / `off` | Show or hide the status line |
 | `/radar notify on` / `off` | Turn notifications on or off |
 
-In the pane, keys `1` to `4` switch between **All**, **Sessions**, **Usage**
-and **Tools**; `r` refreshes, `c` copies the name, `s` and `n` toggle the
+In the pane, keys `1` to `5` switch between **All**, **Sessions**, **Usage**,
+**Tools** and **Settings**; `r` refreshes, `c` copies the name, `s` and `n` toggle the
 status line and notifications.
 
 ## Settings
 
-Listed in `/config`; changes apply immediately.
+On the pane's **Settings** tab. A value saved there holds for every session on
+this computer within 10 seconds, and goes over the value in `/config`, where the
+same fields are listed; **↺** returns to it. Every value is picked from a list,
+so nothing invalid can be entered; for one that is not listed, use `/config`.
 
 | Setting | Values | Description |
 | --- | --- | --- |
-| Finished notices | `this-project` (default), `all-projects` | Whether finished and needs-you notices cover only this session's project folder or every open session |
-| Warn agents about edit conflicts | `on` (default), `off` | Refuse the first edit of a file another working session edited in the last 30 minutes |
 | Wake agents with messages | `on` (default), `off` | Put a mailbox message straight into the receiving agent's conversation; off leaves it in the mailbox |
+| Sleep after idle (minutes) | `60` (default), 0 to 10080 | A session idle longer than this, with a context above the size below, is not woken by another agent's message. 0 turns this off |
+| Large session above (tokens) | `500000` (default), 0 to 1000000 | The context size the rule above starts at. 0 counts any size |
+| Wake for messages up to (minutes) | `30` (default), 1 to 10080 | An older mailbox message goes to the Inbox and notifies, without starting a turn |
+| Replies in a row | `12` (default), 1 to 100 | After this many, the next reply waits in the mailbox, so two agents cannot keep each other busy |
+| Warn agents about edit conflicts | `on` (default), `off` | Refuse the first edit of a file another working session just edited |
+| Warn when sessions share a folder | `on` (default), `off` | The **Same folder** note and its notification. Two sessions editing one file are warned about either way |
+| Conflict window (minutes) | `30` (default), 1 to 1440 | How long an edit counts as recent |
+| Finished notices | `this-project` (default), `all-projects` | Whether finished and needs-you notices cover only this session's project folder or every open session |
+| Notifications | `on` (default), `off` | What a session starts with; `/radar notify` changes one session |
+| Keep history (days) | `7` (default), 7 to 365 | Read messages and agent records older than this are deleted when a session opens and once a day; unread messages are kept. Daily spend records stay for 13 months |
+| Language | `auto` (default), `en`, `tr`, `de`, `fr`, `es`, `it`, `pt-br`, `ru`, `zh-cn`, `zh-tw`, `ja`, `ko`, `pl`, `cs` | The pane, status line and notices. `auto` follows the VS Code display language, or the system locale outside VS Code |
+| Status line | `on` (default), `off` | What a session starts with; `/radar status` changes one session |
+| Amber from (%) | `60` (default), 1 to 100 | Context fill and rate limits turn amber here |
+| Red from (%) | `85` (default), 1 to 100 | Context fill and rate limits turn red here |
 
 ## How it works
 
@@ -114,29 +144,51 @@ Listed in `/config`; changes apply immediately.
   session's ledger when it runs session-radar.
 - Spend, edits and waiting sessions are shared through one small file per
   session per day, `~/.claude/session-radar/ledger/<day>/<session id>.json`:
-  cost, title, the question it waits on, and files edited in the last 30
-  minutes. Each session writes only its own file.
+  cost, title, the question it waits on, and files edited within the conflict
+  window. Each session writes only its own file. Days older than a week are
+  added up once and the totals kept in the plugin's own store.
 
 - Messages with Codex and Antigravity are one JSON file each in
   `~/.claude/session-radar/bridge/messages/`, checked every 5 seconds. The
   CLI they run is copied to `~/.claude/session-radar/bridge/cli.mjs`. Each
   run of it inside Codex or Antigravity records its conversation in
   `bridge/agents/`, so a message can wake it.
+- A session is asleep when no turn is running, the last one ended longer ago
+  than the idle limit and the context is above the size limit. A mailbox message
+  then stays in the mailbox. A message from another Claude session is taken
+  before it starts a turn and added to the conversation, so the next turn you
+  start reads it. The time of each session's last turn is kept for 30 days in
+  the plugin's own store, so a resumed session counts from that turn.
 
 The mod makes no model calls and no network requests. It writes the ledger,
 the mailbox and its CLI: no file contents or prompts, only messages you or an
-agent send. Waking an agent runs that agent's own command (`codex queue`,
+agent send. A changed reply limit is also written to
+`~/.claude/session-radar/bridge/settings.json` for the CLI, and the Settings tab
+saves to the plugin's own store. Waking an agent runs that agent's own command (`codex queue`,
 `agy agentapi`) once per message. Delete `~/.claude/session-radar/` at any time; it is rebuilt
 on the next turn, without the messages.
 
 ## Limitations
 
+- A session held asleep does not tell the sender: the other Claude session, or
+  agent, sees its message as sent and gets no answer until you give this one a
+  turn.
+- The sleep rule covers messages from other sessions and agents. Scheduled
+  tasks, background task results and a `SendMessage` idle notice still wake a
+  session.
+
 - The registry and transcript layout are Claude Code internals. If they
   change, titles and project groups fall back to peer names.
+- Monthly totals go back only as far as the records do. A range that the
+  records do not fully cover says from which day it counts.
 - Spend and conflicts only cover sessions that run session-radar. A session
   started before you installed it is included after it restarts.
 - Conflicts are a heuristic: two sessions touching the same file does not mean
   their edits clash.
+- Edits made by a shell command count only when the command names the file, has
+  something that writes (a redirect, `sed -i`, `mv`, a script's write call) and
+  the file changed while it ran. A formatter or a glob that changes files it
+  does not name is missed.
 - Outside the terminal, mods have no clipboard path, so Copy runs the machine's
   clipboard tool (PowerShell `Set-Clipboard`, `pbcopy`, `wl-copy` or `xclip`).
   If none works, a toast shows the name.
@@ -163,7 +215,9 @@ claude --plugin-dir .
 
 `hooks/register.tsx` is the mod, `hooks/ledger.ts` and `hooks/inbox.ts` the
 pure logic (conflicts and spend; messages and conversations),
-`types/index.d.ts` the state types.
+`hooks/settings.ts` the settings the pane lists, `hooks/i18n.ts` and
+`hooks/locales/` the translations, `types/index.d.ts` the state
+types.
 `bridge/protocol.mjs` is the mailbox format, shared by the mod and
 `bridge/cli.mjs`, the CLI Codex and Antigravity run, which also wakes them;
 `skills/bridge` tells the Claude agent how to use it.

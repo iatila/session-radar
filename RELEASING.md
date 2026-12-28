@@ -10,7 +10,8 @@ maintainer's checklist.
 | --- | --- |
 | Anything users notice | `CHANGELOG.md`, under **Unreleased** |
 | A `/radar` command | `description` and `argumentHint` in `hooks/register.tsx`; **Commands** in `README.md`; `BRIDGE.md` for Codex and Antigravity commands |
-| A setting | `userConfig` in `.claude-plugin/plugin.json`; **Settings** in `README.md` |
+| A text people read | the same key in every file in `hooks/locales/` (the release test compares them) |
+| A setting | `hooks/settings.ts` and `userConfig` in `.claude-plugin/plugin.json` (the release test compares them); **Settings** in `README.md` |
 | The pane or the status line | The images (see below) and their alt text in `README.md` |
 | What the plugin reads, writes or runs | **How it works** and **Limitations** in `README.md`; **Security** in `BRIDGE.md`; **What a change must keep** in `CONTRIBUTING.md` |
 | The bridge CLI, the message format or the agent instructions | `BRIDGE.md`; `skills/bridge/SKILL.md`; tell users in the release notes to run `/radar setup` again |
@@ -24,7 +25,8 @@ node docs/images/render.mjs
 ```
 
 This runs the demo session in `docs/images/scene.tsx` through the real plugin and
-redraws `docs/pane.png`, `docs/inbox.png` and `docs/statusline.png`. It needs
+redraws `docs/pane.png`, `docs/inbox.png`, `docs/settings.png` and
+`docs/statusline.png`. It needs
 Claude Code and Chrome or Edge. Extend the scene when a new feature should be
 visible, use made-up project names only, and look at the result before you commit
 it.

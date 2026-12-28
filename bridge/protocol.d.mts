@@ -48,6 +48,10 @@ export const MAX_BODY_CHARS: number
 export const NAME_PATTERN: RegExp
 export const THREAD_PATTERN: RegExp
 export const ID_PATTERN: RegExp
+export const BRIDGE_SETTINGS: string
+export const pushChainLimit: (text: string | null) => number
+export const HISTORY_DAYS: number
+export const historyDays: (text: string | null) => number
 export const MAX_PUSH_CHAIN: number
 export const AGENT_MESSAGE_RULE: string
 
@@ -73,4 +77,5 @@ export function wakeText(message: BridgeMessage, reply: string): string
 export function chainDepth(
   message: Pick<BridgeMessage, 'replyTo'>,
   load: (id: string) => Promise<Pick<BridgeMessage, 'replyTo'> | null> | Pick<BridgeMessage, 'replyTo'> | null,
+  max?: number,
 ): Promise<number>

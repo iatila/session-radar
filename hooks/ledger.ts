@@ -3,8 +3,11 @@ import type {
   LedgerEdit,
   LedgerFile,
   MonthSpend,
+  OwnRun,
   PeerEdit,
+  ReadMark,
   Spend,
+  StaleRead,
   Waiting,
   WaitingSession,
 } from '../types'
@@ -15,6 +18,8 @@ export const WAIT_WINDOW_MS = 60 * 60_000
 // prompt is the "finished" notice, not a session that is stuck.
 export const BLOCKING_NOTICES = new Set(['permission_prompt', 'elicitation_dialog'])
 export const EDITS_MAX = 40
+export const READ_TOOL = 'Read'
+const STALE_SHOWN = 3
 export const WEEK_DAYS = 7
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
@@ -148,6 +153,62 @@ export const findPeerEdit = (
   }
 
   return latest
+}
+
+// Whether the other session is still working does not matter here: what this one
+// read is out of date either way.
+export const findStaleReads = (
+  ledgers: LedgerFile[],
+  selfId: string,
+  reads: ReadonlyMap<string, ReadMark>,
+  now: number,
+  windowMs = EDIT_WINDOW_MS,
+): StaleRead[] => {
+  const latest = new Map<string, StaleRead & { at: number }>()
+  for (const ledger of ledgers) {
+    if (ledger.sessionId === selfId) continue
+    const name = ledger.name ?? ledger.title ?? ledger.sessionId.slice(0, 8)
+    for (const { file, at } of ledger.edits) {
+      const readAt = reads.get(file)?.at
+      if (readAt === undefined || at <= readAt || now - at > windowMs) continue
+      if (at <= (latest.get(file)?.at ?? 0)) continue
+      latest.set(file, { file, at, readAt, by: { name, sessionId: ledger.sessionId, project: ledger.project, at } })
+    }
+  }
+
+  return [...latest.values()].sort((a, b) => b.at - a.at)
+}
+
+/** Whether a file changed since it was read, by anything but this session's own commands. */
+export const isChangedOutside = (mark: ReadMark, mtimeMs: number, runs: readonly OwnRun[], slackMs: number): boolean =>
+  mark.mtimeMs !== null &&
+  mtimeMs !== mark.mtimeMs &&
+  !runs.some(r => mtimeMs >= r.from - slackMs && mtimeMs <= r.to + slackMs)
+
+export const staleReadKey = (r: StaleRead): string => `${r.file}|${r.readAt}`
+
+/** One entry per session that changed something, so a large refactoring is one line and one notice. */
+export const readConflicts = (stale: StaleRead[]): Conflict[] => {
+  const bySession = new Map<string, StaleRead[]>()
+  for (const r of stale) {
+    if (r.by !== null) bySession.set(r.by.sessionId, [...(bySession.get(r.by.sessionId) ?? []), r])
+  }
+
+  return [...bySession.values()].flatMap(list => {
+    const by = list[0]?.by
+    if (!by) return []
+    const more = list.length - STALE_SHOWN
+    const files = list.slice(0, STALE_SHOWN).map(r => shortPath(r.file))
+
+    return [
+      {
+        kind: 'read' as const,
+        project: by.project,
+        target: [...files, ...(more > 0 ? [`+${more}`] : [])].join(', '),
+        sessions: [by.name],
+      },
+    ]
+  })
 }
 
 export const findWaiting = (

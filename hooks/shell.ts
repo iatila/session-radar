@@ -9,12 +9,16 @@ const CANDIDATES_MAX = 40
 // write calls of a script passed inline.
 const WRITES =
   /(?<![0-9&])>{1,2}(?!\s*(?:&|\/dev\/null|nul\b|\$null))|\b(?:tee|mv|cp|patch)\b|\bsed\s+(?:-\w+\s+)*-\w*i|\b(?:Set-Content|Add-Content|Out-File|Move-Item|Copy-Item)\b|write|open\(/i
+const REMOVES = /\b(?:rm|rmdir|mv|del|erase|move|ren|rename|unlink|git|Remove-Item|Move-Item|Rename-Item)\b/i
 const FILE_NAME = /[\w~@.\-/\\:]*[\w\-]\.[A-Za-z][A-Za-z0-9]{0,7}\b/g
 const CHANGE_DIR = /\bcd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g
 const DRIVE_MOUNT = /^\/([a-z])\//i
 const ABSOLUTE = /^(?:[A-Za-z]:\/|\/)/
 
 const toHostPath = (path: string): string => path.replace(/\\/g, '/').replace(DRIVE_MOUNT, '$1:/')
+
+/** Whether a command may delete or move files, so one missing after it is its own doing. */
+export const mayRemove = (command: string): boolean => REMOVES.test(command)
 
 export const writtenCandidates = (command: string, cwd: string): string[] => {
   if (!WRITES.test(command)) return []

@@ -14,6 +14,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   '{name} needs you: {message}': '{name} 需要你: {message}',
   '{n} sessions are working in {project} at once: {names}': '{n} 個工作階段同時在 {project} 中作業: {names}',
   '{file} was edited by {names}': '{file} 已被 {names} 編輯',
+  'Read here, then changed by {name}: {files}': '在此讀取後被 {name} 修改：{files}',
   and: '和',
   'Sent to {to}': '已傳送給 {to}',
   'Sent to {to}.': '已傳送給 {to}。',
@@ -170,6 +171,9 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Warn agents about edit conflicts': '編輯衝突時警告代理程式',
   'Refuse the first edit of a file another working session just changed.':
     '拒絕對另一工作階段剛修改過的檔案進行首次編輯。',
+  'Warn when a file already read changes': '已讀取的檔案變更時警告',
+  'With its next edit, a session is told once which files it read have changed. Nothing is refused.':
+    '工作階段下次編輯時，會提示一次它讀取過的哪些檔案已變更。不會拒絕任何操作。',
   'Conflict window (minutes)': '衝突時間範圍 (分鐘)',
   'How long an edit counts as recent.': '編輯被視為最近的時間長度。',
   'Finished notices': '完成提醒',
@@ -183,6 +187,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': '超過此百分比時, 脈絡與上限會顯示為黃色。',
   'Red from (%)': '紅色門檻 (%)',
   'Context and rate limits turn red here.': '超過此百分比時, 脈絡與上限會顯示為紅色。',
+  'CHANGED AFTER READING': '讀取後已變更',
   'SAME FOLDER': '相同資料夾',
   'History': '歷史記錄',
   ' days': ' 天',

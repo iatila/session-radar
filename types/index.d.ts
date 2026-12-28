@@ -57,7 +57,10 @@ export type ToolStat = { calls: number; errors: number; denied: number }
 
 export type Tools = Record<string, ToolStat>
 
-export type View = 'all' | 'sessions' | 'usage' | 'tools'
+export type View = 'all' | 'sessions' | 'usage' | 'tools' | 'settings'
+
+/** Whether the main conversation runs a turn, and when its last one started or ended. */
+export type Activity = { isBusy: boolean; at: number | null }
 
 /** One message of a conversation: received from `peer`, or sent to it. */
 export type InboxItem = {
@@ -133,9 +136,9 @@ declare module 'claude-code' {
       usage: Shaped<Usage>
       turns: Shaped<Turns>
       tools: Shaped<Tools>
-      isStatusOn: boolean
+      isStatusOn: boolean | null
       isOfflineShown: boolean
-      isNotifyOn: boolean
+      isNotifyOn: boolean | null
       view: View
       inbox: Shaped<InboxItem[]>
       conversation: Shaped<OpenConversation>
@@ -147,6 +150,8 @@ declare module 'claude-code' {
       agents: Shaped<AgentSeen[]>
       agentTab: AgentTab
       ledgerError: string | null
+      activity: Shaped<Activity>
+      settingsRevision: number
     }
   }
 }

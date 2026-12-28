@@ -1,6 +1,6 @@
 {
   "name": "session-radar",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "A side pane with this session's peer name, the other open sessions you can message, which of them wait for you, edit-conflict warnings for you and your agents, a live mailbox with OpenAI Codex and Google Antigravity on the same computer that wakes the agent it writes to, context fill, cost, rate limits, tokens and tool-call stats.",
   "author": {
     "name": "iatila"
@@ -18,15 +18,47 @@
     "antigravity"
   ],
   "userConfig": {
-    "finishedNotices": {
+    "liveDelivery": {
       "type": "string",
-      "title": "Finished notices",
-      "description": "Which sessions tell you when they finish: only those in this session's project folder, or every open session in any project.",
-      "default": "this-project",
+      "title": "Wake agents with messages",
+      "description": "Put a mailbox message straight into the receiving agent's conversation: Codex through codex queue, Antigravity through agy agentapi, this Claude session as a plugin message. Off leaves messages in the mailbox until the agent reads it.",
+      "default": "on",
       "options": [
-        "this-project",
-        "all-projects"
+        "on",
+        "off"
       ]
+    },
+    "sleepAfterMinutes": {
+      "type": "number",
+      "title": "Sleep after idle (minutes)",
+      "description": "A message from another agent does not wake this session when it has been idle longer than this and its context is larger than the size below. The message waits, and the notification still appears. 0 turns this off.",
+      "default": 60,
+      "min": 0,
+      "max": 10080
+    },
+    "sleepContextTokens": {
+      "type": "number",
+      "title": "Large session above (tokens)",
+      "description": "Context size above which an idle session is left asleep. 0 counts any size.",
+      "default": 500000,
+      "min": 0,
+      "max": 10000000
+    },
+    "wakeMaxAgeMinutes": {
+      "type": "number",
+      "title": "Wake for messages up to (minutes)",
+      "description": "An older mailbox message goes to the Inbox and notifies, without starting a turn.",
+      "default": 30,
+      "min": 1,
+      "max": 10080
+    },
+    "maxPushChain": {
+      "type": "number",
+      "title": "Replies in a row",
+      "description": "After this many replies in a row, the next one waits in the mailbox and wakes nobody.",
+      "default": 12,
+      "min": 1,
+      "max": 100
     },
     "agentWarnings": {
       "type": "string",
@@ -38,15 +70,59 @@
         "off"
       ]
     },
-    "liveDelivery": {
+    "editWindowMinutes": {
+      "type": "number",
+      "title": "Conflict window (minutes)",
+      "description": "How long an edit counts as recent for conflict cards and agent warnings.",
+      "default": 30,
+      "min": 1,
+      "max": 1440
+    },
+    "finishedNotices": {
       "type": "string",
-      "title": "Wake agents with messages",
-      "description": "Put a mailbox message straight into the receiving agent's conversation: Codex through codex queue, Antigravity through agy agentapi, this Claude session as a plugin message. Off leaves messages in the mailbox until the agent reads it.",
+      "title": "Finished notices",
+      "description": "Which sessions tell you when they finish: only those in this session's project folder, or every open session in any project.",
+      "default": "this-project",
+      "options": [
+        "this-project",
+        "all-projects"
+      ]
+    },
+    "notifications": {
+      "type": "string",
+      "title": "Notifications",
+      "description": "Whether a session starts with notifications on; /radar notify changes one session.",
       "default": "on",
       "options": [
         "on",
         "off"
       ]
+    },
+    "statusLine": {
+      "type": "string",
+      "title": "Status line",
+      "description": "Whether a session starts with the status line shown; /radar status changes one session.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "warnPercent": {
+      "type": "number",
+      "title": "Amber from (%)",
+      "description": "Context fill and rate limits turn amber from this percentage.",
+      "default": 60,
+      "min": 1,
+      "max": 100
+    },
+    "alertPercent": {
+      "type": "number",
+      "title": "Red from (%)",
+      "description": "Context fill and rate limits turn red from this percentage.",
+      "default": 85,
+      "min": 1,
+      "max": 100
     }
   },
   "types": "./types/index.d.ts"

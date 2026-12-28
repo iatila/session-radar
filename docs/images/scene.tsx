@@ -107,6 +107,8 @@ test('scene', async ($, on) => {
   on('ui.notify', () => ({ value: { isSent: true as const, channel: 'terminal_bell' as const } }))
   on('prompt.submit', (_, e) => ({ text: e.text, context: [] }))
   on('turn.complete', () => ({ text: 'ok' }) as never)
+  // One value off its default, so the Settings image shows how a change looks.
+  mock.store(on, { settings: { sleepContextTokens: 400_000 } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SELF }))
   on('session.cwd', () => ({ value: '/work/webshop' }))
@@ -189,5 +191,7 @@ test('scene', async ($, on) => {
   print('statusline', statusLine)
   await ui.press({ key: 'open:codex' })
   print('inbox', await ui.find({ key: 'card:inbox' }))
+  await ui.press({ key: 'tab:settings' })
+  print('settings', await ui.find({ type: 'Box' }))
   await ui.unmount()
 })

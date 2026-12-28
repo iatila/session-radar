@@ -46,16 +46,20 @@ export const shortPath = (path: string): string => {
   return parts.length <= 2 ? parts.join('/') : `…/${parts.slice(-2).join('/')}`
 }
 
-export const addEdit = (edits: LedgerEdit[], file: string, at: number): LedgerEdit[] =>
-  [...edits.filter(e => e.file !== file && at - e.at < EDIT_WINDOW_MS), { file, at }].slice(
-    -EDITS_MAX,
-  )
+export const addEdit = (
+  edits: LedgerEdit[],
+  file: string,
+  at: number,
+  windowMs = EDIT_WINDOW_MS,
+): LedgerEdit[] =>
+  [...edits.filter(e => e.file !== file && at - e.at < windowMs), { file, at }].slice(-EDITS_MAX)
 
 export const findConflicts = (
   peers: LivePeer[],
   ledgers: LedgerFile[],
   now: number,
   busy: string,
+  windowMs = EDIT_WINDOW_MS,
 ): Conflict[] => {
   const conflicts: Conflict[] = []
   const live = peers.filter(p => p.cwd !== null)
@@ -81,7 +85,7 @@ export const findConflicts = (
     const peer = nameOf.get(ledger.sessionId)
     if (!peer) continue
     for (const edit of ledger.edits) {
-      if (now - edit.at > EDIT_WINDOW_MS) continue
+      if (now - edit.at > windowMs) continue
       byFile.set(edit.file, (byFile.get(edit.file) ?? new Set()).add(peer.name))
     }
   }
@@ -111,6 +115,7 @@ export const findPeerEdit = (
   file: string,
   now: number,
   busy: string,
+  windowMs = EDIT_WINDOW_MS,
 ): PeerEdit | null => {
   const working = new Map(registry.filter(r => r.status === busy).map(r => [r.sessionId, r.name]))
   let latest: PeerEdit | null = null
@@ -118,7 +123,7 @@ export const findPeerEdit = (
     const name = working.get(ledger.sessionId)
     if (ledger.sessionId === selfId || name === undefined) continue
     for (const edit of ledger.edits) {
-      if (edit.file !== file || now - edit.at > EDIT_WINDOW_MS) continue
+      if (edit.file !== file || now - edit.at > windowMs) continue
       if (latest === null || edit.at > latest.at) {
         latest = { name, sessionId: ledger.sessionId, at: edit.at }
       }

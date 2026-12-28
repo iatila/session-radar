@@ -25,6 +25,8 @@ export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/
 // Replies that wake each other in turn stop being pushed past this depth and
 // wait in the mailbox, so two agents cannot keep each other busy forever.
 export const MAX_PUSH_CHAIN = 12
+// Where the mod leaves the person's limit for the CLI, which no plugin option reaches.
+export const BRIDGE_SETTINGS = 'settings.json'
 // One wording everywhere an agent reads it: the live wake, the inbox notice
 // and the instructions /radar setup writes.
 export const AGENT_MESSAGE_RULE =
@@ -52,6 +54,18 @@ export const sameProject = (a, b) => a === b || a.startsWith(`${b}/`) || b.start
 /** @param {number} ms @param {string} random */
 export const newId = (ms, random) =>
   `${new Date(ms).toISOString().replace(/[-:.]/g, '').replace('T', '-').replace('Z', '')}-${random.slice(0, 8)}`
+
+/** @param {string | null} text the content of BRIDGE_SETTINGS, null when there is none */
+export const pushChainLimit = text => {
+  let value
+  try {
+    value = JSON.parse(text ?? '{}')?.maxPushChain
+  } catch {
+    return MAX_PUSH_CHAIN
+  }
+
+  return Number.isInteger(value) && value > 0 ? value : MAX_PUSH_CHAIN
+}
 
 /** @param {string} id */
 export const messageFile = id => `${id}${MESSAGE_SUFFIX}`
@@ -235,16 +249,17 @@ export const wakeText = (message, reply) =>
   ].join('\n')
 
 /**
- * How many messages `message` answers in a row, up to MAX_PUSH_CHAIN.
+ * How many messages `message` answers in a row, up to `max`.
  *
  * @param {{ replyTo: string | null }} message
  * @param {(id: string) => Promise<{ replyTo: string | null } | null> | { replyTo: string | null } | null} load
+ * @param {number} [max]
  */
-export async function chainDepth(message, load) {
+export async function chainDepth(message, load, max = MAX_PUSH_CHAIN) {
   const seen = new Set()
   let depth = 0
   let next = message.replyTo
-  while (next !== null && ID_PATTERN.test(next) && !seen.has(next) && depth < MAX_PUSH_CHAIN) {
+  while (next !== null && ID_PATTERN.test(next) && !seen.has(next) && depth < max) {
     seen.add(next)
     const found = await load(next)
     if (found === null) break

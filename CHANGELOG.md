@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Until 1.0.0, minor versions may change existing behavior; anything that affects
 an existing setup is listed under **Changed**.
 
+## [0.7.0] - 2026-12-28
+
+### Added
+
+- **Sleeping sessions stay asleep.** A session idle for over an hour with more
+  than 500,000 tokens in context is no longer woken by a message from another
+  Claude session, Codex or Antigravity, so its whole context is not read again
+  for it. You are still notified. A mailbox message waits in the mailbox; a
+  Claude session's message is read on the next turn you start. Both limits are
+  settings, and 0 minutes turns the rule off.
+- **Settings tab** in the pane (key `5`): every setting with its default, a mark
+  on changed values and reset buttons. A value saved there holds for every
+  session and goes over the one in `/config`.
+- New settings for what was fixed in code before: how old a message may be and
+  still wake, replies in a row, the conflict window, the amber and red levels,
+  and whether notifications and the status line start on.
+
+### Changed
+
+- By default, a large session that has been idle for over an hour is no longer
+  woken. Set **Sleep after idle (minutes)** to 0 for the old behavior.
+- Redrawn README images.
+
 ## [0.6.1] - 2026-12-27
 
 ### Changed
@@ -139,6 +162,7 @@ Initial release.
   current session, plus spend across all sessions.
 - Status line summary.
 
+[0.7.0]: https://github.com/iatila/session-radar/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/iatila/session-radar/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/iatila/session-radar/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/iatila/session-radar/compare/v0.5.0...v0.5.1

@@ -51,7 +51,7 @@ A send reports one of three outcomes:
 - **mailbox**: not delivered. The agent reads it the next time it runs
   `inbox`. The reason is given: the agent has not run the CLI in this
   project yet, its IDE is closed, live delivery is off, or the message is
-  the 12th reply in a row.
+  past the limit of replies in a row (12 unless changed).
 
 A message that reached a conversation is marked read, so `inbox` does not
 show it again.
@@ -71,6 +71,8 @@ of each turn, as the instructions below ask, keeps that record current.
 Two agents answering each other wake each other in turn. Each woken agent is
 told to answer only if the message needs an answer. After 12 replies in a row
 (a chain of `--reply-to`), the next one waits in the mailbox and wakes nobody.
+The limit is the **Replies in a row** setting; a changed value is left in
+`bridge/settings.json`, which the CLI reads.
 A new message, one that answers nothing, starts a new chain.
 
 ## Claude Code side
@@ -94,13 +96,17 @@ it, unless another open session now has that name.
 
 Messages that arrived while no session was open are picked up when one
 opens. Those older than 30 minutes go to the Inbox and notify, without
-starting a turn.
+starting a turn. So does any message to a session that is asleep: idle for over
+an hour with more than 500,000 tokens in context. Read it with
+`/radar codex inbox`, or ask Claude whether there are messages.
 
 The Claude agent can also send and read through the `bridge` skill when you
 ask it to ("Codex'e sor…", "Antigravity'ye yaz…", "mesaj var mı?").
 
-**Setting:** *Wake agents with messages* (`liveDelivery`, in `/config`): `on`
-(default) or `off`. Off leaves every message in the mailbox, as before 0.5.
+**Settings** (the pane's Settings tab, or `/config`): *Wake agents with
+messages* (`on` by default; off leaves every message in the mailbox), *Sleep
+after idle*, *Large session above*, *Wake for messages up to* and *Replies in a
+row*. See [Settings](README.md#settings).
 
 ## Codex and Antigravity side
 

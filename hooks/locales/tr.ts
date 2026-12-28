@@ -183,7 +183,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'History': 'Geçmiş',
   ' days': ' gün',
   'Keep history (days)': 'Geçmişi sakla (gün)',
-  'Older read messages and daily records are deleted. Unread messages stay.': 'Daha eski okunmuş mesajlar ve günlük kayıtlar silinir. Okunmamış mesajlar kalır.',
+  'Older read messages are deleted. Unread messages stay.': 'Daha eski okunmuş mesajlar silinir. Okunmamış mesajlar kalır.',
   'Warn when sessions share a folder': 'Aynı klasördeki oturumları uyar',
   'A note when several sessions work in one folder at once.': 'Birkaç oturum aynı klasörde aynı anda çalışırken not düşer.',
 }

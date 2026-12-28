@@ -118,6 +118,8 @@ const MINUTE_MS = 60_000
 const ACTIVE_PREFIX = 'active:'
 const PRUNE_EVERY_MS = 24 * 60 * MINUTE_MS
 const DAY_FOLDER = /^\d{4}-\d{2}-\d{2}$/
+// Spend records are the only history of past cost, so they outlive the messages.
+const LEDGER_KEEP_DAYS = 400
 // File times tick coarser than the clock; more than this would count a file
 // written just before the command and only read by it.
 const MTIME_SLACK_MS = 100
@@ -1551,7 +1553,7 @@ async function pruneHistory($: EngineInterface): Promise<void> {
   }
   const ledger = `${root}/${LEDGER_DIR}`
   if (!(await $.fs.exists(ledger))) return
-  const oldest = dayKey(cutoff, offset)
+  const oldest = dayKey(now - LEDGER_KEEP_DAYS * PRUNE_EVERY_MS, offset)
   for (const entry of await $.fs.list(ledger)) {
     if (entry.kind !== 'dir' || !DAY_FOLDER.test(entry.name) || entry.name >= oldest) continue
     for (const name of await listFiles($, `${ledger}/${entry.name}`)) await drop($, `${ledger}/${entry.name}/${name}`)

@@ -64,7 +64,7 @@ export const SETTINGS = {
   }),
   finishedNotices: choice('notices', 'Finished notices', 'Which sessions tell you they finished or need you.', ['this-project', 'all-projects'], 'this-project'),
   notifications: choice('notices', 'Notifications', 'The default for /radar notify.', SWITCH, ON),
-  historyDays: whole('history', 'Keep history (days)', 'Older read messages and daily records are deleted. Unread messages stay.', {
+  historyDays: whole('history', 'Keep history (days)', 'Older read messages are deleted. Unread messages stay.', {
     default: HISTORY_DAYS, min: 7, max: 365, unit: ' days', choices: [7, 14, 30, 90, 365],
   }),
   language: choice('display', 'Language', 'Automatic follows the VS Code display language.', ['auto', ...LANGUAGES], 'auto'),

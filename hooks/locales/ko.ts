@@ -182,7 +182,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'History': '기록',
   ' days': '일',
   'Keep history (days)': '기록 보관 기간(일)',
-  'Older read messages and daily records are deleted. Unread messages stay.': '더 오래된 읽은 메시지와 일일 기록은 삭제됩니다. 읽지 않은 메시지는 남습니다.',
+  'Older read messages are deleted. Unread messages stay.': '더 오래된 읽은 메시지는 삭제됩니다. 읽지 않은 메시지는 남습니다.',
   'Warn when sessions share a folder': '같은 폴더의 세션 알림',
   'A note when several sessions work in one folder at once.': '여러 세션이 한 폴더에서 동시에 작업할 때 알립니다.',
 }

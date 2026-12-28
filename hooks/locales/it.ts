@@ -183,7 +183,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'History': 'Cronologia',
   ' days': ' giorni',
   'Keep history (days)': 'Conserva cronologia (giorni)',
-  'Older read messages and daily records are deleted. Unread messages stay.': 'I messaggi letti e i registri giornalieri più vecchi vengono eliminati. I messaggi non letti restano.',
+  'Older read messages are deleted. Unread messages stay.': 'I messaggi letti più vecchi vengono eliminati. I messaggi non letti restano.',
   'Warn when sessions share a folder': 'Avvisa se le sessioni condividono una cartella',
   'A note when several sessions work in one folder at once.': 'Una nota quando più sessioni lavorano insieme nella stessa cartella.',
 }

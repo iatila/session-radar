@@ -27,15 +27,16 @@ an existing setup is listed under **Changed**.
   still wake, replies in a row, the conflict window, the amber and red levels,
   and whether notifications and the status line start on.
 
-- **Keep history (days)**, 7 by default: older read messages, agent records and
-  daily spend records are deleted. Unread messages are kept.
+- **Keep history (days)**, 7 by default: older read messages and agent records
+  are deleted. Unread messages are kept. Daily spend records are kept for 13
+  months.
 - **Warn when sessions share a folder** can be turned off.
 
 ### Fixed
 
 - Files written by a shell command were invisible to conflict warnings.
 - Edits from before midnight were ignored just after it.
-- Daily spend records were never deleted.
+- Daily spend records were never deleted; they now go after 13 months.
 - A shared folder was reported as a possible conflict; it is now a **Same
   folder** note and is not counted in the status line.
 

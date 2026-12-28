@@ -111,7 +111,7 @@
     "historyDays": {
       "type": "number",
       "title": "Keep history (days)",
-      "description": "Read messages, agent records and daily spend records older than this are deleted. Unread messages are kept.",
+      "description": "Read messages and agent records older than this are deleted. Unread messages are kept. Daily spend records are kept for 13 months.",
       "default": 7,
       "min": 7,
       "max": 365

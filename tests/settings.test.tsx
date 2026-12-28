@@ -357,7 +357,7 @@ test('yesterday is still read just after midnight, one entry per session', () =>
   expect(merged[0]?.waiting).toBeNull()
 })
 
-test('history older than a week is deleted at start; unread messages stay', async ($, on) => {
+test('old read messages go at start; unread ones and a year of spend records stay', async ($, on) => {
   const clock = mock.clock(on, { now: NOON })
   mock.store(on)
   const state = host(on, SMALL)
@@ -370,6 +370,7 @@ test('history older than a week is deleted at start; unread messages stay', asyn
   const [oldRead, newRead, oldUnread] = [make(9, 'aaaaaaaa', 'read'), make(2, 'bbbbbbbb', 'read'), make(9, 'cccccccc', 'sent')]
   for (const [path, text] of [oldRead, newRead, oldUnread]) state.files.set(path, text)
   const ledgers = `${HOME}/.claude/session-radar/ledger`
+  state.files.set(`${ledgers}/2025-10-01/x.json`, '{}')
   state.files.set(`${ledgers}/2026-12-01/x.json`, '{}')
   state.files.set(`${ledgers}/2026-12-27/x.json`, '{}')
 
@@ -377,7 +378,8 @@ test('history older than a week is deleted at start; unread messages stay', asyn
   await clock.settle()
 
   expect([oldRead, newRead, oldUnread].map(([path]) => state.files.has(path))).toEqual([false, true, true])
-  expect(state.files.has(`${ledgers}/2026-12-01/x.json`)).toBe(false)
+  expect(state.files.has(`${ledgers}/2025-10-01/x.json`)).toBe(false)
+  expect(state.files.has(`${ledgers}/2026-12-01/x.json`)).toBe(true)
   expect(state.files.has(`${ledgers}/2026-12-27/x.json`)).toBe(true)
 })
 

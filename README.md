@@ -125,7 +125,7 @@ so nothing invalid can be entered; for one that is not listed, use `/config`.
 | Conflict window (minutes) | `30` (default), 1 to 1440 | How long an edit counts as recent |
 | Finished notices | `this-project` (default), `all-projects` | Whether finished and needs-you notices cover only this session's project folder or every open session |
 | Notifications | `on` (default), `off` | What a session starts with; `/radar notify` changes one session |
-| Keep history (days) | `7` (default), 7 to 365 | Read messages, agent records and daily spend records older than this are deleted when a session opens and once a day. Unread messages are kept |
+| Keep history (days) | `7` (default), 7 to 365 | Read messages and agent records older than this are deleted when a session opens and once a day; unread messages are kept. Daily spend records stay for 13 months |
 | Language | `auto` (default), `en`, `tr`, `de`, `fr`, `es`, `it`, `pt-br`, `ru`, `zh-cn`, `zh-tw`, `ja`, `ko`, `pl`, `cs` | The pane, status line and notices. `auto` follows the VS Code display language, or the system locale outside VS Code |
 | Status line | `on` (default), `off` | What a session starts with; `/radar status` changes one session |
 | Amber from (%) | `60` (default), 1 to 100 | Context fill and rate limits turn amber here |

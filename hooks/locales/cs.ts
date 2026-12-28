@@ -182,7 +182,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'History': 'Historie',
   ' days': ' dní',
   'Keep history (days)': 'Uchovávat historii (dny)',
-  'Older read messages and daily records are deleted. Unread messages stay.': 'Starší přečtené zprávy a denní záznamy se mažou. Nepřečtené zprávy zůstávají.',
+  'Older read messages are deleted. Unread messages stay.': 'Starší přečtené zprávy se mažou. Nepřečtené zprávy zůstávají.',
   'Warn when sessions share a folder': 'Upozornit na relace ve stejné složce',
   'A note when several sessions work in one folder at once.': 'Poznámka, když v jedné složce pracuje současně více relací.',
 }

@@ -35,6 +35,9 @@ import {
   findWaiting,
   toLedgerFile,
   lastDays,
+  daysSince,
+  mergeBySession,
+  WAIT_WINDOW_MS,
   normalizePath,
   shortPath,
   summarizeSpend,
@@ -57,6 +60,7 @@ import {
 import type { Conversation } from './inbox'
 import { LANGUAGE_NAMES, detectLanguage, translate } from './i18n'
 import type { Language } from './i18n'
+import { SHELL_TOOLS, writtenCandidates } from './shell'
 import {
   SETTINGS,
   SETTING_GROUPS,
@@ -74,6 +78,8 @@ import {
   AGENTS_DIR,
   BRIDGE_DIR,
   BRIDGE_SETTINGS,
+  HISTORY_DAYS,
+  presenceFile,
   CLAUDE,
   CODEX,
   LIVE_AGENTS,
@@ -110,6 +116,11 @@ const WAKE_TIMEOUT_MS = 45_000
 const SETUP_TIMEOUT_MS = 30_000
 const MINUTE_MS = 60_000
 const ACTIVE_PREFIX = 'active:'
+const PRUNE_EVERY_MS = 24 * 60 * MINUTE_MS
+const DAY_FOLDER = /^\d{4}-\d{2}-\d{2}$/
+// File times tick coarser than the clock; more than this would count a file
+// written just before the command and only read by it.
+const MTIME_SLACK_MS = 100
 const SETTINGS_KEY = 'settings'
 // How long the last turn of a closed session is remembered, for its resume.
 const ACTIVE_KEPT_MS = 30 * 24 * 60 * MINUTE_MS
@@ -823,7 +834,7 @@ async function refreshStatus($: EngineInterface): Promise<void> {
   const u = await read($, usage)
   const { peers } = await read($, directory)
   const unread = countUnread(await read($, inbox))
-  const conflictCount = (await read($, conflicts)).length
+  const conflictCount = (await read($, conflicts)).filter(c => c.kind === 'file').length
   const waitingCount = (await read($, waiters)).length
   $.ui.status(statusLine(who, u, peers, { unread, conflicts: conflictCount, waiting: waitingCount }))
 }
@@ -888,7 +899,7 @@ type MyLedger = {
   waiting: Waiting | null
 }
 
-type LedgerChange = { costUsd?: number; editedFile?: string; waiting?: Waiting | null }
+type LedgerChange = { costUsd?: number; editedFiles?: string[]; waiting?: Waiting | null }
 
 let mine: MyLedger | null = null
 let ledgerQueue: Promise<void> = Promise.resolve()
@@ -938,6 +949,14 @@ async function readLedgers($: EngineInterface, root: string, days: string[]): Pr
   return perDay.flat().filter((l): l is LedgerFile => l !== null)
 }
 
+// Yesterday's file too, while the windows still reach into it.
+async function recentLedgers($: EngineInterface, root: string): Promise<LedgerFile[]> {
+  const { now, offset } = await today($)
+  const reach = Math.max(settings.editWindowMinutes * MINUTE_MS, WAIT_WINDOW_MS)
+
+  return mergeBySession(await readLedgers($, root, daysSince(now, offset, reach)))
+}
+
 async function startLedgerDay(
   $: EngineInterface,
   root: string,
@@ -971,9 +990,10 @@ async function writeLedgerNow($: EngineInterface, change: LedgerChange): Promise
     ...mine,
     lastUsd: costUsd,
     edits:
-      change.editedFile === undefined
-        ? mine.edits
-        : addEdit(mine.edits, change.editedFile, now, settings.editWindowMinutes * MINUTE_MS),
+      (change.editedFiles ?? []).reduce(
+        (edits, file) => addEdit(edits, file, now, settings.editWindowMinutes * MINUTE_MS),
+        mine.edits,
+      ),
     waiting: change.waiting === undefined ? mine.waiting : change.waiting,
   }
   const cwd = await $.session.cwd()
@@ -1070,14 +1090,14 @@ async function watch($: EngineInterface): Promise<void> {
     : dir.peers
   if (isChanged) await update($, directory, d => ({ ...d, peers }))
 
-  const ledgers = await readLedgers($, root, [day])
+  const ledgers = await recentLedgers($, root)
   const found = findConflicts(
     peers.filter(p => p.status !== OFFLINE),
     ledgers,
     now,
     BUSY,
     settings.editWindowMinutes * MINUTE_MS,
-  )
+  ).filter(c => c.kind === 'file' || isOn(settings.folderWarnings))
   const before = await read($, conflicts)
   const keys = found.map(conflictKey).sort().join('\n')
   if (keys !== before.map(conflictKey).sort().join('\n')) {
@@ -1499,13 +1519,53 @@ async function runSetup($: EngineInterface, remove: boolean): Promise<string> {
   }
 }
 
+const listFiles = async ($: EngineInterface, dir: string): Promise<string[]> =>
+  (await $.fs.exists(dir))
+    ? (await $.fs.list(dir)).filter(f => f.kind === 'file' && f.name.endsWith('.json')).map(f => f.name)
+    : []
+
+// Another session may be deleting the same file; what is gone is done.
+const drop = async ($: EngineInterface, path: string): Promise<void> => {
+  try {
+    await $.fs.remove(path)
+  } catch (error) {
+    $.ui.log(`session-radar: not removed ${path}: ${String(error)}`, { to: 'debug' })
+  }
+}
+
+// Unread messages are never deleted, and only this plugin's own folders are read.
+async function pruneHistory($: EngineInterface): Promise<void> {
+  const root = await configRoot($)
+  if (root === null) return
+  const { now, offset } = await today($)
+  const cutoff = now - settings.historyDays * PRUNE_EVERY_MS
+
+  const messages = bridgeMessages(root)
+  for (const m of await readBridge($, messages, await listFiles($, messages))) {
+    if (m.status === 'read' && Date.parse(m.timestamp) < cutoff) await drop($, `${messages}/${messageFile(m.id)}`)
+  }
+  const agents = `${bridgeRoot(root)}/${AGENTS_DIR}`
+  for (const name of await listFiles($, agents)) {
+    const seen = parsePresence(await $.fs.read(`${agents}/${name}`))
+    if (seen !== null && Date.parse(seen.seenAt) < cutoff) await drop($, `${agents}/${presenceFile(seen.agent, seen.thread)}`)
+  }
+  const ledger = `${root}/${LEDGER_DIR}`
+  if (!(await $.fs.exists(ledger))) return
+  const oldest = dayKey(cutoff, offset)
+  for (const entry of await $.fs.list(ledger)) {
+    if (entry.kind !== 'dir' || !DAY_FOLDER.test(entry.name) || entry.name >= oldest) continue
+    for (const name of await listFiles($, `${ledger}/${entry.name}`)) await drop($, `${ledger}/${entry.name}/${name}`)
+    await drop($, `${ledger}/${entry.name}`)
+  }
+}
+
 async function saveBridgeSettings($: EngineInterface): Promise<void> {
   const root = await configRoot($)
   if (root === null) return
   const target = `${bridgeRoot(root)}/${BRIDGE_SETTINGS}`
-  const text = `${JSON.stringify({ maxPushChain: settings.maxPushChain })}\n`
+  const text = `${JSON.stringify({ maxPushChain: settings.maxPushChain, historyDays: settings.historyDays })}\n`
   const current = (await $.fs.exists(target)) ? await $.fs.read(target) : null
-  const isDefault = settings.maxPushChain === SETTINGS.maxPushChain.default
+  const isDefault = settings.maxPushChain === SETTINGS.maxPushChain.default && settings.historyDays === HISTORY_DAYS
   if (current !== text && !(current === null && isDefault)) await $.fs.write(target, text)
 }
 
@@ -1517,6 +1577,7 @@ async function applySettings($: EngineInterface, overrides: Overrides): Promise<
   if (changed.includes('statusLine')) await update($, isStatusOn, () => null)
   if (changed.includes('notifications')) await update($, isNotifyOn, () => null)
   await saveBridgeSettings($)
+  if (changed.includes('historyDays')) background($, 'prune', pruneHistory($))
   await update($, settingsRevision, n => n + 1)
   await refreshStatus($)
 }
@@ -1666,7 +1727,7 @@ async function peerEditWarning($: EngineInterface, file: string): Promise<string
   const who = await read($, identity)
   if (root === null || who.sessionId === null) return null
   const { now, day } = await today($)
-  const [registry, ledgers] = await Promise.all([readRegistry($, root), readLedgers($, root, [day])])
+  const [registry, ledgers] = await Promise.all([readRegistry($, root), recentLedgers($, root)])
   const windowMs = settings.editWindowMinutes * MINUTE_MS
   const hit = findPeerEdit(ledgers, registry, who.sessionId, file, now, BUSY, windowMs)
   if (hit === null) return null
@@ -1675,6 +1736,20 @@ async function peerEditWarning($: EngineInterface, file: string): Promise<string
   warnedEdits.add(key)
 
   return `session-radar: ${hit.name} is still working and edited ${shortPath(file)} ${fmtAge(now - hit.at)}. Re-read the file to see what changed, and message ${hit.name} (SendMessage) if your change overlaps with theirs. This notice appears once: repeat the edit to go ahead.`
+}
+
+async function recordShellEdits($: EngineInterface, command: string, since: number): Promise<void> {
+  const candidates = writtenCandidates(command, await $.session.cwd())
+  const changed = await Promise.all(
+    candidates.map(path =>
+      $.fs.stat(path).then(
+        stat => (stat.kind === 'file' && stat.mtimeMs >= since - MTIME_SLACK_MS ? normalizePath(path) : null),
+        () => null,
+      ),
+    ),
+  )
+  const editedFiles = changed.filter((path): path is string => path !== null)
+  if (editedFiles.length > 0) await writeLedger($, { editedFiles })
 }
 
 async function markWaiting($: EngineInterface, kind: string, message: string): Promise<void> {
@@ -1707,7 +1782,8 @@ export const register: Register = (on, options) => {
     const sessionId = await $.session.id()
     await update($, identity, who => ({ ...who, sessionId }))
     background($, 'activity', restoreActivity($, sessionId))
-    background($, 'settings', loadSettings($).then(() => saveBridgeSettings($)))
+    background($, 'settings', loadSettings($).then(() => saveBridgeSettings($)).then(() => pruneHistory($)))
+    $.clock.every(PRUNE_EVERY_MS, () => background($, 'prune', pruneHistory($)))
     background($, 'start', refreshAll($, true).then(() => writeLedger($, {})))
     $.clock.every(REFRESH_EVERY_MS, () => background($, 'refresh', refreshAll($, false)))
     $.clock.every(WATCH_EVERY_MS, () => background($, 'watch', watch($)))
@@ -1792,6 +1868,8 @@ export const register: Register = (on, options) => {
     }
 
     if (mine?.waiting && callsWhenBlocked === 0) clearWaiting($)
+    const command = SHELL_TOOLS.has(e.tool) ? (e as { command?: unknown }).command : undefined
+    const startedAt = typeof command === 'string' ? await $.clock.now() : 0
     callsInFlight += 1
     let ran: Awaited<ReturnType<typeof next>>
     try {
@@ -1813,7 +1891,11 @@ export const register: Register = (on, options) => {
 
     const isEdit = EDIT_TOOLS.has(e.tool) && ran.deny === undefined && ran.isError !== true
     if (isEdit && typeof edited === 'string') {
-      void writeLedger($, { editedFile: normalizePath(edited) })
+      void writeLedger($, { editedFiles: [normalizePath(edited)] })
+    }
+
+    if (typeof command === 'string' && ran.deny === undefined) {
+      background($, 'shell edits', recordShellEdits($, command, startedAt))
     }
 
     return ran
@@ -2200,7 +2282,12 @@ export const register: Register = (on, options) => {
           paddingX={1}
         >
           <Text size="caption" weight="semibold" color="warning">
-            ⚠ {found.length === 1 ? t('POSSIBLE CONFLICT') : t('{n} POSSIBLE CONFLICTS', { n: found.length })}
+            ⚠{' '}
+            {!found.some(c => c.kind === 'file')
+              ? t('SAME FOLDER')
+              : found.length === 1
+                ? t('POSSIBLE CONFLICT')
+                : t('{n} POSSIBLE CONFLICTS', { n: found.length })}
           </Text>
           {found.map(c => (
             <Text key={`alert:${conflictKey(c)}`} size="footnote" wrap="wrap">
@@ -2652,7 +2739,7 @@ export const register: Register = (on, options) => {
               <Text color={shownView === tab.view ? undefined : tab.color}>{tab.glyph}</Text>{' '}
               {t(tab.label)}
               {tab.view === 'sessions' && unread > 0 ? ` ✉${unread}` : ''}
-              {tab.view === 'sessions' && found.length > 0 ? ' ⚠' : ''}
+              {tab.view === 'sessions' && found.some(c => c.kind === 'file') ? ' ⚠' : ''}
             </Button>
           ))}
         </Box>

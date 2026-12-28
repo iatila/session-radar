@@ -179,4 +179,11 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': 'Bağlam ve limitler bu yüzdeden sonra sarı olur.',
   'Red from (%)': 'Kırmızı eşiği (%)',
   'Context and rate limits turn red here.': 'Bağlam ve limitler bu yüzdeden sonra kırmızı olur.',
+  'SAME FOLDER': 'AYNI KLASÖR',
+  'History': 'Geçmiş',
+  ' days': ' gün',
+  'Keep history (days)': 'Geçmişi sakla (gün)',
+  'Older read messages and daily records are deleted. Unread messages stay.': 'Daha eski okunmuş mesajlar ve günlük kayıtlar silinir. Okunmamış mesajlar kalır.',
+  'Warn when sessions share a folder': 'Aynı klasördeki oturumları uyar',
+  'A note when several sessions work in one folder at once.': 'Birkaç oturum aynı klasörde aynı anda çalışırken not düşer.',
 }

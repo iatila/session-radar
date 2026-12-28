@@ -50,6 +50,8 @@ export const THREAD_PATTERN: RegExp
 export const ID_PATTERN: RegExp
 export const BRIDGE_SETTINGS: string
 export const pushChainLimit: (text: string | null) => number
+export const HISTORY_DAYS: number
+export const historyDays: (text: string | null) => number
 export const MAX_PUSH_CHAIN: number
 export const AGENT_MESSAGE_RULE: string
 

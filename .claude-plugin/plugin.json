@@ -70,6 +70,16 @@
         "off"
       ]
     },
+    "folderWarnings": {
+      "type": "string",
+      "title": "Warn when sessions share a folder",
+      "description": "A note and a notification when several sessions are busy in one folder at once. Files edited by two sessions are warned about either way.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
     "editWindowMinutes": {
       "type": "number",
       "title": "Conflict window (minutes)",
@@ -97,6 +107,14 @@
         "on",
         "off"
       ]
+    },
+    "historyDays": {
+      "type": "number",
+      "title": "Keep history (days)",
+      "description": "Read messages, agent records and daily spend records older than this are deleted. Unread messages are kept.",
+      "default": 7,
+      "min": 7,
+      "max": 365
     },
     "language": {
       "type": "string",

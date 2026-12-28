@@ -206,7 +206,7 @@ const settingsHtml = ({ settings }) =>
       columns([
         frame('Settings', settings.children.slice(0, 2).map(child => draw(child)).join('') + pick(settings, ['card:settings-waking'])),
         frame('Settings', pick(settings, ['card:settings-notices'])),
-        frame('Settings', pick(settings, ['card:settings-display', 'settings:footer'])),
+        frame('Settings', pick(settings, ['card:settings-history', 'card:settings-display', 'settings:footer'])),
       ]),
   )
 

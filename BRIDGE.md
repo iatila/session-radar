@@ -252,7 +252,7 @@ variables a waker needs (empty for Codex).
   or around it (a session in `c:/work` reads what is sent from `c:/work/api`,
   and the other way round), and wakes only a conversation seen there. One sent to a peer name reaches
   that session wherever it is.
-- **Clean-up:** read messages and conversation records older than 30 days are
+- **Clean-up:** read messages and conversation records older than 7 days (the **Keep history** setting) are
   deleted when the CLI next sends.
 
 ## Security

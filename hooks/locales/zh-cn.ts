@@ -179,4 +179,11 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': '超过此百分比时, 上下文和限额显示为黄色。',
   'Red from (%)': '红色阈值 (%)',
   'Context and rate limits turn red here.': '超过此百分比时, 上下文和限额显示为红色。',
+  'SAME FOLDER': '同一文件夹',
+  'History': '历史记录',
+  ' days': ' 天',
+  'Keep history (days)': '保留历史记录（天）',
+  'Older read messages and daily records are deleted. Unread messages stay.': '更早的已读消息和每日记录会被删除。未读消息会保留。',
+  'Warn when sessions share a folder': '多个会话在同一文件夹时提醒',
+  'A note when several sessions work in one folder at once.': '多个会话同时在一个文件夹中工作时给出提示。',
 }

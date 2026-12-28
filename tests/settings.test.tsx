@@ -5,6 +5,9 @@ import type { On } from 'claude-code'
 import { createMessage, encodeMessage, parseMessage, pushChainLimit } from '../bridge/protocol.mjs'
 import { detectLanguage, translate } from '../hooks/i18n'
 import { SETTINGS, numberChoices, numberLabel } from '../hooks/settings'
+import { daysSince, mergeBySession } from '../hooks/ledger'
+import { writtenCandidates } from '../hooks/shell'
+import type { LedgerFile } from '../types'
 
 const HOME = '/home/dev'
 const SELF_ID = '11111111-1111-4111-8111-111111111111'
@@ -42,6 +45,7 @@ type Host = {
   toasts: string[]
   statuses: (string | undefined)[]
   context: number
+  mtimes: Map<string, number>
 }
 
 function host(on: On, context: number): Host {
@@ -54,6 +58,7 @@ function host(on: On, context: number): Host {
     toasts: [],
     statuses: [],
     context,
+    mtimes: new Map(),
   }
   const { files } = state
   on('command.register', () => ({ value: { command: 'radar' } }))
@@ -95,12 +100,22 @@ function host(on: On, context: number): Host {
     switch (next.event) {
       case 'fs.exists':
         return { value: files.has(path) || [...files.keys()].some(k => k.startsWith(`${path}/`)) }
-      case 'fs.list':
-        return {
-          value: [...files.keys()]
-            .filter(k => k.startsWith(`${path}/`) && !k.slice(path.length + 1).includes('/'))
-            .map(k => ({ name: k.slice(path.length + 1), kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false })),
-        }
+      case 'fs.list': {
+        const under = [...files.keys()].filter(k => k.startsWith(`${path}/`)).map(k => k.slice(path.length + 1).split('/'))
+        const names = new Map(under.map(parts => [parts[0] ?? '', parts.length > 1 ? ('dir' as const) : ('file' as const)]))
+
+        return { value: [...names].map(([name, kind]) => ({ name, kind, size: 1, mtimeMs: 1, isLink: false })) }
+      }
+      case 'fs.stat': {
+        const mtimeMs = state.mtimes.get(path)
+        if (mtimeMs === undefined) return { deny: 'ENOENT' }
+
+        return { value: { kind: 'file' as const, size: 1, mtimeMs, isLink: false } }
+      }
+      case 'fs.remove':
+        files.delete(path)
+
+        return { value: undefined }
       case 'fs.read':
         return { value: files.get(path) ?? '' }
       case 'fs.write':
@@ -118,6 +133,7 @@ function host(on: On, context: number): Host {
     }
   })
   on('tool.call', { tool: 'ListAgents' }, () => ({ result: { listing: 'This session is webshop-04 [a1b2c3] — its name.' } }))
+  on('tool.call', () => ({ result: {} }))
 
   return state
 }
@@ -299,6 +315,70 @@ test('a finished turn is counted and charted', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /^2$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Turn time · last 4s/ })).toBeTruthy()
   await ui.unmount()
+})
+
+test('a shell command counts only for a file it names, writes and really changed', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  mock.store(on)
+  const state = host(on, SMALL)
+  state.mtimes.set('/work/webshop/cart.ts', NOON)
+  state.mtimes.set('/work/webshop/old.ts', NOON - HOUR)
+  state.mtimes.set('/work/webshop/read.ts', NOON)
+  await $.session.start(OPEN)
+  await clock.settle()
+
+  await $.tool.call({ tool: 'Bash', command: "sed -i 's/a/b/' cart.ts old.ts missing.ts" })
+  await $.tool.call({ tool: 'Bash', command: 'cat read.ts 2>&1 >/dev/null' })
+  await clock.settle()
+  const ledger = JSON.parse(state.files.get(`${HOME}/.claude/session-radar/ledger/2026-12-28/${SELF_ID}.json`) ?? '{}')
+  expect(ledger.edits?.map((e: { file: string }) => e.file)).toEqual(['/work/webshop/cart.ts'])
+})
+
+test('commands name the files they write, from the folder they change into', () => {
+  expect(writtenCandidates('cat a.ts | grep x', '/w')).toEqual([])
+  expect(writtenCandidates('node test.js 2>&1', '/w')).toEqual([])
+  expect(writtenCandidates('echo hi > notes.md', 'C:\\Work')).toEqual(['C:/Work/notes.md'])
+  expect(writtenCandidates('cd /c/laragon/app && python - <<EOF\nopen("hooks/x.tsx","w")\nEOF', 'C:\\Work')).toContain(
+    'c:/laragon/app/hooks/x.tsx',
+  )
+  expect(writtenCandidates("Set-Content -Path D:\\data\\cfg.json -Value 1", 'C:\\Work')).toEqual(['D:/data/cfg.json'])
+})
+
+test('yesterday is still read just after midnight, one entry per session', () => {
+  const at = Date.UTC(2026, 11, 29, 0, 10)
+
+  expect(daysSince(at, 0, HOUR / 2)).toEqual(['2026-12-28', '2026-12-29'])
+  expect(daysSince(NOON, 0, HOUR)).toEqual(['2026-12-28'])
+  const file = (updatedAt: number, path: string, waiting: LedgerFile['waiting']): LedgerFile =>
+    ({ sessionId: 'a', name: 'a', title: null, cwd: '/w', project: 'w', day: 'd', usd: 0, edits: [{ file: path, at: updatedAt }], waiting, updatedAt })
+  const merged = mergeBySession([file(2, '/new', null), file(1, '/old', { kind: 'k', message: 'm', at: 1 })])
+  expect(merged).toHaveLength(1)
+  expect(merged[0]?.edits.map(e => e.file)).toEqual(['/old', '/new'])
+  expect(merged[0]?.waiting).toBeNull()
+})
+
+test('history older than a week is deleted at start; unread messages stay', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  mock.store(on)
+  const state = host(on, SMALL)
+  const day = 24 * HOUR
+  const make = (ago: number, random: string, status: 'sent' | 'read') => {
+    const m = createMessage({ from: 'codex', to: 'claude', project: '/work/webshop', body: 'x' }, NOON - ago * day, random)
+
+    return [`${MAILBOX}/${m.id}.json`, encodeMessage({ ...m, status })] as const
+  }
+  const [oldRead, newRead, oldUnread] = [make(9, 'aaaaaaaa', 'read'), make(2, 'bbbbbbbb', 'read'), make(9, 'cccccccc', 'sent')]
+  for (const [path, text] of [oldRead, newRead, oldUnread]) state.files.set(path, text)
+  const ledgers = `${HOME}/.claude/session-radar/ledger`
+  state.files.set(`${ledgers}/2026-12-01/x.json`, '{}')
+  state.files.set(`${ledgers}/2026-12-27/x.json`, '{}')
+
+  await $.session.start(OPEN)
+  await clock.settle()
+
+  expect([oldRead, newRead, oldUnread].map(([path]) => state.files.has(path))).toEqual([false, true, true])
+  expect(state.files.has(`${ledgers}/2026-12-01/x.json`)).toBe(false)
+  expect(state.files.has(`${ledgers}/2026-12-27/x.json`)).toBe(true)
 })
 
 test('numbers are offered as a list, with a value set elsewhere kept in it', () => {

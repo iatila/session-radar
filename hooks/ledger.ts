@@ -34,6 +34,22 @@ export const dayKey = (ms: number, offsetMinutes: number): string =>
 export const lastDays = (ms: number, offsetMinutes: number, count: number): string[] =>
   Array.from({ length: count }, (_, i) => dayKey(ms - i * 86_400_000, offsetMinutes))
 
+/** The day folders that can hold something younger than `windowMs`. */
+export const daysSince = (now: number, offsetMinutes: number, windowMs: number): string[] => [
+  ...new Set([dayKey(now - windowMs, offsetMinutes), dayKey(now, offsetMinutes)]),
+]
+
+/** One entry per session across day folders: every edit, and the latest day's question. */
+export const mergeBySession = (ledgers: LedgerFile[]): LedgerFile[] => {
+  const bySession = new Map<string, LedgerFile>()
+  for (const ledger of [...ledgers].sort((a, b) => a.updatedAt - b.updatedAt)) {
+    const before = bySession.get(ledger.sessionId)
+    bySession.set(ledger.sessionId, { ...ledger, edits: [...(before?.edits ?? []), ...ledger.edits] })
+  }
+
+  return [...bySession.values()]
+}
+
 export const normalizePath = (path: string): string => {
   const slashed = path.replace(/\\/g, '/')
 

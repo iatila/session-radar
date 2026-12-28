@@ -178,4 +178,11 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': '이 비율부터 컨텍스트와 한도가 주황색으로 바뀝니다.',
   'Red from (%)': '위험 기준 (%)',
   'Context and rate limits turn red here.': '이 비율부터 컨텍스트와 한도가 빨간색으로 바뀝니다.',
+  'SAME FOLDER': '같은 폴더',
+  'History': '기록',
+  ' days': '일',
+  'Keep history (days)': '기록 보관 기간(일)',
+  'Older read messages and daily records are deleted. Unread messages stay.': '더 오래된 읽은 메시지와 일일 기록은 삭제됩니다. 읽지 않은 메시지는 남습니다.',
+  'Warn when sessions share a folder': '같은 폴더의 세션 알림',
+  'A note when several sessions work in one folder at once.': '여러 세션이 한 폴더에서 동시에 작업할 때 알립니다.',
 }

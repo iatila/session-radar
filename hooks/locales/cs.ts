@@ -178,4 +178,11 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': 'Od této hodnoty kontext a limity žloutnou.',
   'Red from (%)': 'Červeně od (%)',
   'Context and rate limits turn red here.': 'Od této hodnoty kontext a limity zčervenají.',
+  'SAME FOLDER': 'STEJNÁ SLOŽKA',
+  'History': 'Historie',
+  ' days': ' dní',
+  'Keep history (days)': 'Uchovávat historii (dny)',
+  'Older read messages and daily records are deleted. Unread messages stay.': 'Starší přečtené zprávy a denní záznamy se mažou. Nepřečtené zprávy zůstávají.',
+  'Warn when sessions share a folder': 'Upozornit na relace ve stejné složce',
+  'A note when several sessions work in one folder at once.': 'Poznámka, když v jedné složce pracuje současně více relací.',
 }

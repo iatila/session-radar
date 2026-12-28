@@ -179,4 +179,11 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': '超過此百分比時, 脈絡與上限會顯示為黃色。',
   'Red from (%)': '紅色門檻 (%)',
   'Context and rate limits turn red here.': '超過此百分比時, 脈絡與上限會顯示為紅色。',
+  'SAME FOLDER': '相同資料夾',
+  'History': '歷史記錄',
+  ' days': ' 天',
+  'Keep history (days)': '保留歷史記錄（天）',
+  'Older read messages and daily records are deleted. Unread messages stay.': '較早的已讀訊息和每日記錄會被刪除。未讀訊息會保留。',
+  'Warn when sessions share a folder': '多個工作階段在同一資料夾時提醒',
+  'A note when several sessions work in one folder at once.': '多個工作階段同時在一個資料夾中工作時顯示提示。',
 }

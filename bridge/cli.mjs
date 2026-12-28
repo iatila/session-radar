@@ -35,6 +35,7 @@ import {
   createMessage,
   createPresence,
   detectAgent,
+  historyDays,
   encodeMessage,
   isFor,
   messageFile,
@@ -80,7 +81,6 @@ sandbox write to the mailbox; "setup --remove" takes all of it out again.`
 
 const RENAME_TRIES = 8
 const RENAME_WAIT_MS = 25
-const READ_KEEP_DAYS = 30
 const DAY_MS = 86_400_000
 const EXIT_USAGE = 2
 const EXIT_FAILED = 1
@@ -201,7 +201,7 @@ function loadMessage(id) {
 }
 
 function pruneOld(now) {
-  const cutoff = now - READ_KEEP_DAYS * DAY_MS
+  const cutoff = now - historyDays(readBridgeSettings()) * DAY_MS
   for (const m of readAll()) {
     if (m.status === 'read' && Date.parse(m.timestamp) < cutoff) {
       rmSync(join(messagesDir(), messageFile(m.id)), { force: true })

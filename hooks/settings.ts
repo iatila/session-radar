@@ -1,6 +1,6 @@
 import type { PluginOptions } from 'claude-code'
 
-import { MAX_PUSH_CHAIN } from '../bridge/protocol.mjs'
+import { HISTORY_DAYS, MAX_PUSH_CHAIN } from '../bridge/protocol.mjs'
 import { LANGUAGES } from './i18n.ts'
 
 export const PLUGIN = 'session-radar'
@@ -8,7 +8,7 @@ const ON = 'on'
 const OFF = 'off'
 const SWITCH = [ON, OFF] as const
 
-export type SettingGroup = 'waking' | 'notices' | 'display'
+export type SettingGroup = 'waking' | 'notices' | 'history' | 'display'
 
 type Shared = { group: SettingGroup; label: string; help: string }
 export type ChoiceSetting = Shared & { kind: 'choice'; default: string; options: readonly string[] }
@@ -37,6 +37,7 @@ const whole = (
 export const SETTING_GROUPS: Record<SettingGroup, string> = {
   waking: 'Messages and waking',
   notices: 'Warnings and notices',
+  history: 'History',
   display: 'Display',
 }
 
@@ -57,11 +58,15 @@ export const SETTINGS = {
     default: MAX_PUSH_CHAIN, min: 1, max: 100, unit: '', choices: [1, 2, 4, 6, 8, 12, 20, 30, 50],
   }),
   agentWarnings: choice('notices', 'Warn agents about edit conflicts', 'Refuse the first edit of a file another working session just changed.', SWITCH, ON),
+  folderWarnings: choice('notices', 'Warn when sessions share a folder', 'A note when several sessions work in one folder at once.', SWITCH, ON),
   editWindowMinutes: whole('notices', 'Conflict window (minutes)', 'How long an edit counts as recent.', {
     default: 30, min: 1, max: 1_440, unit: ' min', choices: [5, 10, 15, 30, 60, 120, 240],
   }),
   finishedNotices: choice('notices', 'Finished notices', 'Which sessions tell you they finished or need you.', ['this-project', 'all-projects'], 'this-project'),
   notifications: choice('notices', 'Notifications', 'The default for /radar notify.', SWITCH, ON),
+  historyDays: whole('history', 'Keep history (days)', 'Older read messages and daily records are deleted. Unread messages stay.', {
+    default: HISTORY_DAYS, min: 7, max: 365, unit: ' days', choices: [7, 14, 30, 90, 365],
+  }),
   language: choice('display', 'Language', 'Automatic follows the VS Code display language.', ['auto', ...LANGUAGES], 'auto'),
   statusLine: choice('display', 'Status line', 'The default for /radar status.', SWITCH, ON),
   warnPercent: whole('display', 'Amber from (%)', 'Context and rate limits turn amber here.', {

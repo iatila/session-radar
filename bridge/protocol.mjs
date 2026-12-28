@@ -27,6 +27,8 @@ export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/
 export const MAX_PUSH_CHAIN = 12
 // Where the mod leaves the person's limit for the CLI, which no plugin option reaches.
 export const BRIDGE_SETTINGS = 'settings.json'
+// Read messages, agent records and daily ledgers older than this are deleted.
+export const HISTORY_DAYS = 7
 // One wording everywhere an agent reads it: the live wake, the inbox notice
 // and the instructions /radar setup writes.
 export const AGENT_MESSAGE_RULE =
@@ -55,17 +57,22 @@ export const sameProject = (a, b) => a === b || a.startsWith(`${b}/`) || b.start
 export const newId = (ms, random) =>
   `${new Date(ms).toISOString().replace(/[-:.]/g, '').replace('T', '-').replace('Z', '')}-${random.slice(0, 8)}`
 
-/** @param {string | null} text the content of BRIDGE_SETTINGS, null when there is none */
-export const pushChainLimit = text => {
+const savedCount = (text, field, fallback) => {
   let value
   try {
-    value = JSON.parse(text ?? '{}')?.maxPushChain
+    value = JSON.parse(text ?? '{}')?.[field]
   } catch {
-    return MAX_PUSH_CHAIN
+    return fallback
   }
 
-  return Number.isInteger(value) && value > 0 ? value : MAX_PUSH_CHAIN
+  return Number.isInteger(value) && value > 0 ? value : fallback
 }
+
+/** @param {string | null} text the content of BRIDGE_SETTINGS, null when there is none */
+export const pushChainLimit = text => savedCount(text, 'maxPushChain', MAX_PUSH_CHAIN)
+
+/** @param {string | null} text */
+export const historyDays = text => savedCount(text, 'historyDays', HISTORY_DAYS)
 
 /** @param {string} id */
 export const messageFile = id => `${id}${MESSAGE_SUFFIX}`

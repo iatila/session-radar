@@ -36,8 +36,9 @@ feature. If the install rejects the hooks module, check `claude --version`.
   title, peer name, busy or idle status and age. Copy a name, or send a message
   from the pane (no model call).
 - **Conflict warnings.** An amber card and a notification appear when two
-  sessions are busy in the same folder, or edited the same file in the last 30
-  minutes. A session about to edit a file that another working session changed
+  sessions edited the same file in the last 30 minutes. A separate **Same
+  folder** note, which you can turn off, says when several sessions are busy in
+  one folder. A session about to edit a file that another working session changed
   moments ago has that first edit refused once, naming the other session; the
   same edit repeated goes through.
 - **Notifications.** When another session finishes, stops on a permission
@@ -120,9 +121,11 @@ so nothing invalid can be entered; for one that is not listed, use `/config`.
 | Wake for messages up to (minutes) | `30` (default), 1 to 10080 | An older mailbox message goes to the Inbox and notifies, without starting a turn |
 | Replies in a row | `12` (default), 1 to 100 | After this many, the next reply waits in the mailbox, so two agents cannot keep each other busy |
 | Warn agents about edit conflicts | `on` (default), `off` | Refuse the first edit of a file another working session just edited |
+| Warn when sessions share a folder | `on` (default), `off` | The **Same folder** note and its notification. Two sessions editing one file are warned about either way |
 | Conflict window (minutes) | `30` (default), 1 to 1440 | How long an edit counts as recent |
 | Finished notices | `this-project` (default), `all-projects` | Whether finished and needs-you notices cover only this session's project folder or every open session |
 | Notifications | `on` (default), `off` | What a session starts with; `/radar notify` changes one session |
+| Keep history (days) | `7` (default), 7 to 365 | Read messages, agent records and daily spend records older than this are deleted when a session opens and once a day. Unread messages are kept |
 | Language | `auto` (default), `en`, `tr`, `de`, `fr`, `es`, `it`, `pt-br`, `ru`, `zh-cn`, `zh-tw`, `ja`, `ko`, `pl`, `cs` | The pane, status line and notices. `auto` follows the VS Code display language, or the system locale outside VS Code |
 | Status line | `on` (default), `off` | What a session starts with; `/radar status` changes one session |
 | Amber from (%) | `60` (default), 1 to 100 | Context fill and rate limits turn amber here |
@@ -178,6 +181,10 @@ on the next turn, without the messages.
   started before you installed it is included after it restarts.
 - Conflicts are a heuristic: two sessions touching the same file does not mean
   their edits clash.
+- Edits made by a shell command count only when the command names the file, has
+  something that writes (a redirect, `sed -i`, `mv`, a script's write call) and
+  the file changed while it ran. A formatter or a glob that changes files it
+  does not name is missed.
 - Outside the terminal, mods have no clipboard path, so Copy runs the machine's
   clipboard tool (PowerShell `Set-Clipboard`, `pbcopy`, `wl-copy` or `xclip`).
   If none works, a toast shows the name.

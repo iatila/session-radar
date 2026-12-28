@@ -27,8 +27,21 @@ an existing setup is listed under **Changed**.
   still wake, replies in a row, the conflict window, the amber and red levels,
   and whether notifications and the status line start on.
 
+- **Keep history (days)**, 7 by default: older read messages, agent records and
+  daily spend records are deleted. Unread messages are kept.
+- **Warn when sessions share a folder** can be turned off.
+
+### Fixed
+
+- Files written by a shell command were invisible to conflict warnings.
+- Edits from before midnight were ignored just after it.
+- Daily spend records were never deleted.
+- A shared folder was reported as a possible conflict; it is now a **Same
+  folder** note and is not counted in the status line.
+
 ### Changed
 
+- Read messages are kept for 7 days, not 30.
 - By default, a large session that has been idle for over an hour is no longer
   woken. Set **Sleep after idle (minutes)** to 0 for the old behavior.
 - Redrawn README images.

@@ -179,4 +179,11 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': 'Kontext und Limits werden ab hier gelb.',
   'Red from (%)': 'Rot ab (%)',
   'Context and rate limits turn red here.': 'Kontext und Limits werden ab hier rot.',
+  'SAME FOLDER': 'GLEICHER ORDNER',
+  'History': 'Verlauf',
+  ' days': ' Tage',
+  'Keep history (days)': 'Verlauf behalten (Tage)',
+  'Older read messages and daily records are deleted. Unread messages stay.': 'Ältere gelesene Nachrichten und Tagesprotokolle werden gelöscht. Ungelesene Nachrichten bleiben.',
+  'Warn when sessions share a folder': 'Bei gemeinsamem Ordner warnen',
+  'A note when several sessions work in one folder at once.': 'Ein Hinweis, wenn mehrere Sitzungen gleichzeitig in einem Ordner arbeiten.',
 }

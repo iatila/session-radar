@@ -14,6 +14,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   '{name} needs you: {message}': '{name} braucht dich: {message}',
   '{n} sessions are working in {project} at once: {names}': 'In {project} parallel aktiv ({n}): {names}',
   '{file} was edited by {names}': '{file} wurde von {names} bearbeitet',
+  'Read here, then changed by {name}: {files}': 'Hier gelesen, dann von {name} geändert: {files}',
   and: 'und',
   'Sent to {to}': 'Gesendet an {to}',
   'Sent to {to}.': 'Gesendet an {to}.',
@@ -170,6 +171,9 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Warn agents about edit conflicts': 'Agenten vor Bearbeitungskonflikten warnen',
   'Refuse the first edit of a file another working session just changed.':
     'Die erste Bearbeitung einer Datei verweigern, die eine andere aktive Sitzung gerade geändert hat.',
+  'Warn when a file already read changes': 'Warnen, wenn sich eine bereits gelesene Datei ändert',
+  'With its next edit, a session is told once which files it read have changed. Nothing is refused.':
+    'Mit ihrer nächsten Bearbeitung erfährt eine Sitzung einmal, welche von ihr gelesenen Dateien sich geändert haben. Nichts wird verweigert.',
   'Conflict window (minutes)': 'Konfliktfenster (Minuten)',
   'How long an edit counts as recent.': 'Wie lange eine Bearbeitung als aktuell gilt.',
   'Finished notices': 'Hinweise bei Abschluss',
@@ -183,6 +187,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': 'Kontext und Limits werden ab hier gelb.',
   'Red from (%)': 'Rot ab (%)',
   'Context and rate limits turn red here.': 'Kontext und Limits werden ab hier rot.',
+  'CHANGED AFTER READING': 'NACH DEM LESEN GEÄNDERT',
   'SAME FOLDER': 'GLEICHER ORDNER',
   'History': 'Verlauf',
   ' days': ' Tage',

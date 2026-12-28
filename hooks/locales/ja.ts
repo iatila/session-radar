@@ -14,6 +14,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   '{name} needs you: {message}': '{name}があなたを待っています: {message}',
   '{n} sessions are working in {project} at once: {names}': '{n}件のセッションが{project}で同時に作業中: {names}',
   '{file} was edited by {names}': '{file}は{names}が編集しました',
+  'Read here, then changed by {name}: {files}': 'ここで読み取り後に{name}が変更: {files}',
   and: 'と',
   'Sent to {to}': '{to}に送信しました',
   'Sent to {to}.': '{to}に送信しました。',
@@ -170,6 +171,9 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Warn agents about edit conflicts': '編集の競合をエージェントに警告',
   'Refuse the first edit of a file another working session just changed.':
     '別の作業セッションが変更したばかりのファイルへの最初の編集を拒否します。',
+  'Warn when a file already read changes': '読み取り済みファイルの変更を警告',
+  'With its next edit, a session is told once which files it read have changed. Nothing is refused.':
+    '次の編集の際に、読み取ったファイルのうち変更されたものをセッションに一度知らせます。何も拒否しません。',
   'Conflict window (minutes)': '競合の判定期間(分)',
   'How long an edit counts as recent.': '編集を最近のものとみなす期間。',
   'Finished notices': '完了通知',
@@ -183,6 +187,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': 'ここを超えるとコンテキストと上限が黄色になります。',
   'Red from (%)': '赤色の基準(%)',
   'Context and rate limits turn red here.': 'ここを超えるとコンテキストと上限が赤色になります。',
+  'CHANGED AFTER READING': '読み取り後に変更',
   'SAME FOLDER': '同じフォルダ',
   'History': '履歴',
   ' days': '日',

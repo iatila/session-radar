@@ -58,6 +58,7 @@ export const SETTINGS = {
     default: MAX_PUSH_CHAIN, min: 1, max: 100, unit: '', choices: [1, 2, 4, 6, 8, 12, 20, 30, 50],
   }),
   agentWarnings: choice('notices', 'Warn agents about edit conflicts', 'Refuse the first edit of a file another working session just changed.', SWITCH, ON),
+  readWarnings: choice('notices', 'Warn when a file already read changes', 'With its next edit, a session is told once which files it read have changed. Nothing is refused.', SWITCH, ON),
   folderWarnings: choice('notices', 'Warn when sessions share a folder', 'A note when several sessions work in one folder at once.', SWITCH, ON),
   editWindowMinutes: whole('notices', 'Conflict window (minutes)', 'How long an edit counts as recent.', {
     default: 30, min: 1, max: 1_440, unit: ' min', choices: [5, 10, 15, 30, 60, 120, 240],

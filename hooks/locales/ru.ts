@@ -14,6 +14,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   '{name} needs you: {message}': '{name} ждёт вас: {message}',
   '{n} sessions are working in {project} at once: {names}': 'одновременно в {project} работают сессий: {n} ({names})',
   '{file} was edited by {names}': 'файл {file} изменён: {names}',
+  'Read here, then changed by {name}: {files}': 'Прочитано здесь, затем изменено ({name}): {files}',
   and: 'и',
   'Sent to {to}': 'Отправлено: {to}',
   'Sent to {to}.': 'Отправлено: {to}.',
@@ -170,6 +171,9 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Warn agents about edit conflicts': 'Предупреждать агентов о конфликтах правок',
   'Refuse the first edit of a file another working session just changed.':
     'Отклонять первую правку файла, который только что изменила другая рабочая сессия.',
+  'Warn when a file already read changes': 'Предупреждать об изменении прочитанного файла',
+  'With its next edit, a session is told once which files it read have changed. Nothing is refused.':
+    'Вместе со следующей правкой сессии один раз сообщается, какие из прочитанных ею файлов изменились. Ничего не отклоняется.',
   'Conflict window (minutes)': 'Окно конфликта (минуты)',
   'How long an edit counts as recent.': 'Сколько времени правка считается недавней.',
   'Finished notices': 'Уведомления о завершении',
@@ -183,6 +187,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': 'Контекст и лимиты становятся жёлтыми с этого процента.',
   'Red from (%)': 'Красный порог от (%)',
   'Context and rate limits turn red here.': 'Контекст и лимиты становятся красными с этого процента.',
+  'CHANGED AFTER READING': 'ИЗМЕНЕНО ПОСЛЕ ЧТЕНИЯ',
   'SAME FOLDER': 'ОДНА ПАПКА',
   'History': 'История',
   ' days': ' дн.',

@@ -14,6 +14,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   '{name} needs you: {message}': '{name} seni bekliyor: {message}',
   '{n} sessions are working in {project} at once: {names}': '{n} oturum {project} içinde aynı anda çalışıyor: {names}',
   '{file} was edited by {names}': '{file} dosyasını {names} düzenledi',
+  'Read here, then changed by {name}: {files}': 'Burada okunduktan sonra {name} değiştirdi: {files}',
   and: 've',
   'Sent to {to}': 'Gönderildi: {to}',
   'Sent to {to}.': 'Gönderildi: {to}.',
@@ -170,6 +171,9 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Warn agents about edit conflicts': 'Ajanları düzenleme çakışmasında uyar',
   'Refuse the first edit of a file another working session just changed.':
     'Çalışan başka bir oturumun az önce değiştirdiği dosyada ilk düzenlemeyi reddet.',
+  'Warn when a file already read changes': 'Okunmuş bir dosya değişince uyar',
+  'With its next edit, a session is told once which files it read have changed. Nothing is refused.':
+    'Oturuma, okuduğu dosyalardan hangilerinin değiştiği sıradaki düzenlemesiyle birlikte bir kez söylenir. Hiçbir şey reddedilmez.',
   'Conflict window (minutes)': 'Çakışma penceresi (dakika)',
   'How long an edit counts as recent.': 'Bir düzenlemenin ne kadar süre yeni sayıldığı.',
   'Finished notices': 'Bitti bildirimleri',
@@ -183,6 +187,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': 'Bağlam ve limitler bu yüzdeden sonra sarı olur.',
   'Red from (%)': 'Kırmızı eşiği (%)',
   'Context and rate limits turn red here.': 'Bağlam ve limitler bu yüzdeden sonra kırmızı olur.',
+  'CHANGED AFTER READING': 'OKUNDUKTAN SONRA DEĞİŞTİ',
   'SAME FOLDER': 'AYNI KLASÖR',
   'History': 'Geçmiş',
   ' days': ' gün',

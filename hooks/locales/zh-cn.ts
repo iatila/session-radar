@@ -14,6 +14,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   '{name} needs you: {message}': '{name} 需要你: {message}',
   '{n} sessions are working in {project} at once: {names}': '{n} 个会话同时在 {project} 中工作: {names}',
   '{file} was edited by {names}': '{file} 已被 {names} 编辑',
+  'Read here, then changed by {name}: {files}': '在此读取后被 {name} 修改：{files}',
   and: '和',
   'Sent to {to}': '已发送给 {to}',
   'Sent to {to}.': '已发送给 {to}。',
@@ -170,6 +171,9 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Warn agents about edit conflicts': '编辑冲突时警告代理',
   'Refuse the first edit of a file another working session just changed.':
     '拒绝对另一工作会话刚修改过的文件进行首次编辑。',
+  'Warn when a file already read changes': '已读取的文件更改时警告',
+  'With its next edit, a session is told once which files it read have changed. Nothing is refused.':
+    '会话下次编辑时，会提示一次它读取过的哪些文件已更改。不会拒绝任何操作。',
   'Conflict window (minutes)': '冲突时间窗口 (分钟)',
   'How long an edit counts as recent.': '编辑被视为最近的时长。',
   'Finished notices': '完成提醒',
@@ -183,6 +187,7 @@ export const TEXTS: Readonly<Record<string, string>> = {
   'Context and rate limits turn amber here.': '超过此百分比时, 上下文和限额显示为黄色。',
   'Red from (%)': '红色阈值 (%)',
   'Context and rate limits turn red here.': '超过此百分比时, 上下文和限额显示为红色。',
+  'CHANGED AFTER READING': '读取后已更改',
   'SAME FOLDER': '同一文件夹',
   'History': '历史记录',
   ' days': ' 天',

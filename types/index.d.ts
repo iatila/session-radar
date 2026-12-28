@@ -83,8 +83,9 @@ export type AgentTab = 'claude' | 'codex' | 'antigravity'
 /** A Codex or Antigravity conversation that ran the bridge CLI, without its reach variables. */
 export type AgentSeen = { agent: 'codex' | 'antigravity'; thread: string; project: string; seenAt: number }
 
+/** `read`: files this session read and another one changed since; `target` lists them. */
 export type Conflict = {
-  kind: 'folder' | 'file'
+  kind: 'folder' | 'file' | 'read'
   project: string
   target: string
   sessions: string[]
@@ -120,6 +121,18 @@ export type WaitingSession = {
 }
 
 export type PeerEdit = { name: string; sessionId: string; at: number }
+
+/**
+ * A file read at `readAt` that changed at `at`, after it; `by` is the session that did it, when known.
+ * `at` is null when the file is no longer there: nothing says when it went.
+ */
+export type StaleRead = { file: string; at: number | null; readAt: number; by: (PeerEdit & { project: string }) | null }
+
+/** When a file was read, and its modification time then; null when only the ledger can tell. */
+export type ReadMark = { at: number; mtimeMs: number | null }
+
+/** A command of this session: a file that changed while it ran counts as changed by it. */
+export type OwnRun = { from: number; to: number }
 
 export type LedgerFile = {
   sessionId: string

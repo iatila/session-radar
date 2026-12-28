@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Until 1.0.0, minor versions may change existing behavior; anything that affects
 an existing setup is listed under **Changed**.
 
+## [0.8.0] - 2026-12-29
+
+### Added
+
+- **Out-of-date reads.** When a file this session has read is changed, moved or
+  deleted by another session, Codex, Antigravity or you, the next edit here carries a note naming
+  that file, once, so the agent can check whether its work is affected. The edit
+  is not refused. If the session has stopped and another Claude session made the
+  change, a card and a notification say so. **Warn when a file already read
+  changes** turns it off.
+
+### Fixed
+
+- The warning an agent gets about an edit conflict gave the time in the display
+  language; text that agents read is now all English.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added
@@ -185,6 +201,7 @@ Initial release.
   current session, plus spend across all sessions.
 - Status line summary.
 
+[0.8.0]: https://github.com/iatila/session-radar/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/iatila/session-radar/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/iatila/session-radar/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/iatila/session-radar/compare/v0.5.1...v0.6.0

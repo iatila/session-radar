@@ -12,8 +12,11 @@ import type {
   LedgerEdit,
   LedgerFile,
   OpenConversation,
+  OwnRun,
   Peer,
+  ReadMark,
   Spend,
+  StaleRead,
   Tokens,
   ToolStat,
   Tools,
@@ -26,13 +29,18 @@ import type {
 import {
   BLOCKING_NOTICES,
   EDIT_TOOLS,
+  READ_TOOL,
   WEEK_DAYS,
   addEdit,
   conflictKey,
   dayKey,
   findConflicts,
   findPeerEdit,
+  findStaleReads,
   findWaiting,
+  isChangedOutside,
+  readConflicts,
+  staleReadKey,
   toLedgerFile,
   lastDays,
   daysSince,
@@ -63,7 +71,7 @@ import {
 import type { Conversation } from './inbox'
 import { LANGUAGE_NAMES, detectLanguage, translate } from './i18n'
 import type { Language } from './i18n'
-import { SHELL_TOOLS, writtenCandidates } from './shell'
+import { SHELL_TOOLS, mayRemove, writtenCandidates } from './shell'
 import {
   SETTINGS,
   SETTING_GROUPS,
@@ -127,6 +135,11 @@ const LEDGER_KEEP_DAYS = 400
 // File times tick coarser than the clock; more than this would count a file
 // written just before the command and only read by it.
 const MTIME_SLACK_MS = 100
+// The latest reads and commands are enough, and keep the check on an edit short.
+const READS_CHECKED = 100
+const OWN_RUNS_MAX = 500
+const STALE_LISTED = 8
+const MCP_PREFIX = 'mcp__'
 const SETTINGS_KEY = 'settings'
 // How long the last turn of a closed session is remembered, for its resume.
 const ACTIVE_KEPT_MS = 30 * 24 * 60 * MINUTE_MS
@@ -915,6 +928,12 @@ const lastStatus = new Map<string, string | null>()
 const seenConflicts = new Set<string>()
 const seenWaiting = new Set<string>()
 const warnedEdits = new Set<string>()
+// What each agent loop has read and when: a subagent's reads are not in the
+// main conversation's context. Kept in memory only.
+const MAIN_LOOP = ''
+const readsByLoop = new Map<string, Map<string, ReadMark>>()
+const ownRuns: OwnRun[] = []
+const toldReads = new Set<string>()
 let callsInFlight = 0
 let callsWhenBlocked = 0
 const bridgeSeen = new Set<string>()
@@ -1137,20 +1156,29 @@ async function watch($: EngineInterface): Promise<void> {
   if (isChanged) await update($, directory, d => ({ ...d, peers }))
 
   const ledgers = await recentLedgers($, root)
-  const found = findConflicts(
+  const shared = findConflicts(
     peers.filter(p => p.status !== OFFLINE),
     ledgers,
     now,
     BUSY,
     settings.editWindowMinutes * MINUTE_MS,
   ).filter(c => c.kind === 'file' || isOn(settings.folderWarnings))
+  const lastEditAt = lastOwnEdit(who.sessionId, now)
+  const isStopped = !(await read($, activity)).isBusy
+  const stale =
+    isStopped && lastEditAt !== null
+      ? untoldReads(ledgers, who.sessionId, MAIN_LOOP, now).filter(
+          r => r.readAt <= lastEditAt && !shared.some(c => c.kind === 'file' && c.target === r.file),
+        )
+      : []
+  const found = [...shared, ...readConflicts(stale)]
   const before = await read($, conflicts)
   const keys = found.map(conflictKey).sort().join('\n')
   if (keys !== before.map(conflictKey).sort().join('\n')) {
     await update($, conflicts, () => found)
   }
   for (const c of found) {
-    const key = conflictKey(c)
+    const key = c.kind === 'read' ? `read|${c.sessions.join()}|${lastEditAt}` : conflictKey(c)
     if (seenConflicts.has(key)) continue
     seenConflicts.add(key)
     await notify($, conflictText(c))
@@ -1172,14 +1200,28 @@ async function watch($: EngineInterface): Promise<void> {
   await refreshStatus($)
 }
 
-const conflictText = (c: Conflict): string =>
-  c.kind === 'folder'
-    ? t('{n} sessions are working in {project} at once: {names}', {
-        n: c.sessions.length,
-        project: c.project,
-        names: c.sessions.join(', '),
-      })
-    : t('{file} was edited by {names}', { file: shortPath(c.target), names: c.sessions.join(` ${t('and')} `) })
+const conflictText = (c: Conflict): string => {
+  if (c.kind === 'read') return t('Read here, then changed by {name}: {files}', { name: c.sessions.join(), files: c.target })
+  if (c.kind === 'file') {
+    return t('{file} was edited by {names}', { file: shortPath(c.target), names: c.sessions.join(` ${t('and')} `) })
+  }
+
+  return t('{n} sessions are working in {project} at once: {names}', {
+    n: c.sessions.length,
+    project: c.project,
+    names: c.sessions.join(', '),
+  })
+}
+
+const CONFLICT_GLYPH: Record<Conflict['kind'], string> = { folder: '⇄', file: '✎', read: '↻' }
+
+const alertTitle = (found: Conflict[]): string => {
+  if (found.some(c => c.kind === 'file')) {
+    return found.length === 1 ? t('POSSIBLE CONFLICT') : t('{n} POSSIBLE CONFLICTS', { n: found.length })
+  }
+
+  return found.some(c => c.kind === 'read') ? t('CHANGED AFTER READING') : t('SAME FOLDER')
+}
 
 async function sendMessage(
   $: EngineInterface,
@@ -1384,6 +1426,7 @@ async function markActive($: EngineInterface, isBusy: boolean): Promise<void> {
 async function followSession($: EngineInterface): Promise<string> {
   const sessionId = await $.session.id()
   if ((await read($, identity)).sessionId === sessionId) return sessionId
+  readsByLoop.clear()
   await update($, identity, who => ({ ...who, name: null, ref: null, title: null, sessionId }))
   background($, 'activity', restoreActivity($, sessionId))
 
@@ -1775,23 +1818,150 @@ async function setTitle($: EngineInterface, title: string | undefined): Promise<
   }))
 }
 
+// Text agents read stays English, whatever the display language.
+const agentAge = (ms: number): string => (ms < MINUTE_MS ? 'just now' : `${Math.floor(ms / MINUTE_MS)} min ago`)
+
 // A peer that is still working and edited this file moments ago has changed
 // what this session read. The first attempt is refused with who and when; the
 // same attempt again goes through, so the agent decides after checking.
-async function peerEditWarning($: EngineInterface, file: string): Promise<string | null> {
-  const root = await configRoot($)
-  const who = await read($, identity)
-  if (root === null || who.sessionId === null) return null
-  const { now, day } = await today($)
-  const [registry, ledgers] = await Promise.all([readRegistry($, root), recentLedgers($, root)])
-  const windowMs = settings.editWindowMinutes * MINUTE_MS
-  const hit = findPeerEdit(ledgers, registry, who.sessionId, file, now, BUSY, windowMs)
+function peerEditWarning(
+  ledgers: LedgerFile[],
+  registry: RegistryEntry[],
+  selfId: string,
+  file: string,
+  now: number,
+): string | null {
+  const hit = findPeerEdit(ledgers, registry, selfId, file, now, BUSY, settings.editWindowMinutes * MINUTE_MS)
   if (hit === null) return null
   const key = `${file}|${hit.sessionId}|${hit.at}`
   if (warnedEdits.has(key)) return null
   warnedEdits.add(key)
 
-  return `session-radar: ${hit.name} is still working and edited ${shortPath(file)} ${fmtAge(now - hit.at)}. Re-read the file to see what changed, and message ${hit.name} (SendMessage) if your change overlaps with theirs. This notice appears once: repeat the edit to go ahead.`
+  return `session-radar: ${hit.name} is still working and edited ${shortPath(file)} ${agentAge(now - hit.at)}. Re-read the file to see what changed, and message ${hit.name} (SendMessage) if your change overlaps with theirs. This notice appears once: repeat the edit to go ahead.`
+}
+
+const toldKey = (loop: string, r: StaleRead): string => `${loop}|${staleReadKey(r)}`
+
+function untoldReads(ledgers: LedgerFile[], selfId: string | null, loop: string, now: number): StaleRead[] {
+  const reads = readsByLoop.get(loop)
+  if (!isOn(settings.readWarnings) || selfId === null || reads === undefined) return []
+
+  return findStaleReads(ledgers, selfId, reads, now, settings.editWindowMinutes * MINUTE_MS).filter(
+    r => !toldReads.has(toldKey(loop, r)),
+  )
+}
+
+function lastOwnEdit(selfId: string | null, now: number): number | null {
+  if (mine === null || mine.sessionId !== selfId) return null
+  const recent = mine.edits.filter(e => now - e.at <= settings.editWindowMinutes * MINUTE_MS)
+
+  return recent.length === 0 ? null : Math.max(...recent.map(e => e.at))
+}
+
+const staleReadNote = (stale: StaleRead[], now: number): string => {
+  const more = stale.length - STALE_LISTED
+  const list = stale
+    .slice(0, STALE_LISTED)
+    .map(r => {
+      const what = r.at === null ? 'deleted or moved' : agentAge(now - r.at)
+
+      return `${shortPath(r.file)} (${r.by === null ? '' : `by ${r.by.name}, `}${what})`
+    })
+    .concat(more > 0 ? [`and ${more} more`] : [])
+    .join(', ')
+
+  return `session-radar: your edit went through. Since you read them, these files changed, and not through your own edits: ${list}. If your work relies on one of these, such as a function's parameters or an API's response, it may be affected: re-read that file, or run git diff on it if the project uses git, and check. If your work does not rely on them, carry on. This note appears once.`
+}
+
+type EditCheck = { deny: string | null; stale: StaleRead[]; now: number }
+
+// The file being edited is left out of `stale`: Claude Code itself refuses an
+// edit of a file that changed since it was read.
+async function checkEdit($: EngineInterface, file: string, loop: string): Promise<EditCheck> {
+  const { now } = await today($)
+  const isPeerChecked = isOn(settings.agentWarnings)
+  const root = await configRoot($)
+  if (root === null || (!isPeerChecked && !isOn(settings.readWarnings))) return { deny: null, stale: [], now }
+  const selfId = await followSession($)
+  const [registry, ledgers, changed] = await Promise.all([
+    isPeerChecked ? readRegistry($, root) : [],
+    recentLedgers($, root),
+    changedOutside($, loop),
+  ])
+  const byPeer = untoldReads(ledgers, selfId, loop, now)
+  const named = new Set(byPeer.map(r => r.file))
+
+  return {
+    deny: isPeerChecked ? peerEditWarning(ledgers, registry, selfId, file, now) : null,
+    stale: [...byPeer, ...changed.filter(r => !named.has(r.file))].filter(r => r.file !== file),
+    now,
+  }
+}
+
+const mtimeOf = ($: EngineInterface, file: string): Promise<number | null> =>
+  $.fs.stat(file).then(
+    stat => stat.mtimeMs,
+    () => null,
+  )
+
+// A file that cannot be looked at for another reason is not called gone.
+const isGone = ($: EngineInterface, file: string): Promise<boolean> =>
+  $.fs.exists(file).then(
+    isThere => !isThere,
+    () => false,
+  )
+
+// The file's own modification time shows a change by anyone: Codex,
+// Antigravity, an editor, git.
+async function changedOutside($: EngineInterface, loop: string): Promise<StaleRead[]> {
+  if (!isOn(settings.readWarnings)) return []
+  const marks = [...(readsByLoop.get(loop) ?? [])]
+    .slice(-READS_CHECKED)
+    .filter(([file, mark]) => mark.mtimeMs !== null && !toldReads.has(`${loop}|${file}|${mark.at}`))
+  const checked = await Promise.all(
+    marks.map(async ([file, mark]): Promise<StaleRead | null> => {
+      const at = await mtimeOf($, file)
+      if (at === null) return (await isGone($, file)) ? { file, at, readAt: mark.at, by: null } : null
+
+      return isChangedOutside(mark, at, ownRuns, MTIME_SLACK_MS)
+        ? { file, at, readAt: mark.at, by: null }
+        : null
+    }),
+  )
+
+  return checked.filter((r): r is StaleRead => r !== null)
+}
+
+async function forgetRemoved($: EngineInterface): Promise<void> {
+  for (const reads of readsByLoop.values()) {
+    await Promise.all(
+      [...reads.keys()].slice(-READS_CHECKED).map(async file => {
+        if (await isGone($, file)) reads.delete(file)
+      }),
+    )
+  }
+}
+
+function recordRead(loop: string, file: string, mark: ReadMark): void {
+  const reads = readsByLoop.get(loop) ?? new Map<string, ReadMark>()
+  // Taken out first, so the map stays in the order of the latest read.
+  reads.delete(file)
+  readsByLoop.set(loop, reads.set(file, mark))
+}
+
+// A formatter hook may touch the file once more after the edit, so its time is
+// not followed until the next read; the ledger still is.
+function recordOwnEdit(loop: string, file: string, at: number): void {
+  for (const [other, reads] of readsByLoop) if (reads.has(file)) recordRead(other, file, { at, mtimeMs: null })
+  recordRead(loop, file, { at, mtimeMs: null })
+}
+
+function startOwnRun(from: number): OwnRun {
+  const run = { from, to: Number.POSITIVE_INFINITY }
+  ownRuns.push(run)
+  if (ownRuns.length > OWN_RUNS_MAX) ownRuns.shift()
+
+  return run
 }
 
 async function recordShellEdits($: EngineInterface, command: string, since: number): Promise<void> {
@@ -1916,21 +2086,30 @@ export const register: Register = (on, options) => {
 
     const target = e as { file_path?: unknown; notebook_path?: unknown }
     const edited = target.file_path ?? target.notebook_path
-    if (isOn(settings.agentWarnings) && EDIT_TOOLS.has(e.tool) && typeof edited === 'string') {
-      const warning = await peerEditWarning($, normalizePath(edited))
-      if (warning !== null) return { deny: warning }
-    }
+    const loop = e.agentId ?? MAIN_LOOP
+    const check =
+      EDIT_TOOLS.has(e.tool) && typeof edited === 'string' ? await checkEdit($, normalizePath(edited), loop) : null
+    if (check !== null && check.deny !== null) return { deny: check.deny }
 
     if (mine?.waiting && callsWhenBlocked === 0) clearWaiting($)
     const command = SHELL_TOOLS.has(e.tool) ? (e as { command?: unknown }).command : undefined
-    const startedAt = typeof command === 'string' ? await $.clock.now() : 0
+    const isRead = e.tool === READ_TOOL && typeof edited === 'string' && isOn(settings.readWarnings)
+    const isRun = typeof command === 'string' || e.tool.startsWith(MCP_PREFIX)
+    if (isRead) await followSession($)
+    const startedAt = isRun || isRead ? await $.clock.now() : 0
+    const mtimeMs = isRead ? await mtimeOf($, normalizePath(edited)) : null
+    const run = isRun ? startOwnRun(startedAt) : null
     callsInFlight += 1
     let ran: Awaited<ReturnType<typeof next>>
     try {
       ran = await next(e)
     } finally {
       callsInFlight -= 1
+      if (run !== null) run.to = await $.clock.now()
     }
+    // A command that only reads changed nothing: what changed meanwhile came from elsewhere.
+    if (run !== null && ran.isReadOnly === true) ownRuns.splice(ownRuns.indexOf(run), 1)
+    if (typeof command === 'string' && mayRemove(command)) await forgetRemoved($)
     if (callsInFlight === 0) clearWaiting($)
     const bump = (s: ToolStat | undefined): ToolStat => {
       const base = s ?? { calls: 0, errors: 0, denied: 0 }
@@ -1944,15 +2123,25 @@ export const register: Register = (on, options) => {
     await update($, tools, all => ({ ...all, [e.tool]: bump(all[e.tool]) }))
 
     const isEdit = EDIT_TOOLS.has(e.tool) && ran.deny === undefined && ran.isError !== true
+    // A read counts from its start: a change that lands during it may be missed by it.
+    if (isRead && ran.deny === undefined && ran.isError !== true) {
+      recordRead(loop, normalizePath(edited), { at: startedAt, mtimeMs })
+    }
     if (isEdit && typeof edited === 'string') {
+      recordOwnEdit(loop, normalizePath(edited), await $.clock.now())
       void writeLedger($, { editedFiles: [normalizePath(edited)] })
     }
 
     if (typeof command === 'string' && ran.deny === undefined) {
       background($, 'shell edits', recordShellEdits($, command, startedAt))
     }
+    if (!isEdit || ran.deny !== undefined || check === null) return ran
+    // Edits run in parallel share the check; only the first to finish carries the note.
+    const stale = check.stale.filter(r => !toldReads.has(toldKey(loop, r)))
+    if (stale.length === 0) return ran
+    for (const r of stale) toldReads.add(toldKey(loop, r))
 
-    return ran
+    return { ...ran, context: [...(ran.context ?? []), staleReadNote(stale, check.now)] }
   }).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
@@ -2337,15 +2526,11 @@ export const register: Register = (on, options) => {
         >
           <Text size="caption" weight="semibold" color="warning">
             ⚠{' '}
-            {!found.some(c => c.kind === 'file')
-              ? t('SAME FOLDER')
-              : found.length === 1
-                ? t('POSSIBLE CONFLICT')
-                : t('{n} POSSIBLE CONFLICTS', { n: found.length })}
+            {alertTitle(found)}
           </Text>
           {found.map(c => (
             <Text key={`alert:${conflictKey(c)}`} size="footnote" wrap="wrap">
-              {c.kind === 'folder' ? '⇄ ' : '✎ '}
+              {CONFLICT_GLYPH[c.kind]}{' '}
               {conflictText(c)}
             </Text>
           ))}

@@ -86,6 +86,7 @@ const boxCss = p => {
     'row-gap': size(p.rowGap ?? p.gap, 'lh'),
     'column-gap': size(p.columnGap ?? p.gap, 'ch'),
     width: size(p.width, 'ch'),
+    'margin-top': size(p.marginTop, 'lh'),
     'padding-left': size(p.paddingLeft ?? p.paddingX, 'ch'),
     'padding-right': size(p.paddingRight ?? p.paddingX, 'ch'),
     border: p.borderStyle && `1px solid ${color(p.borderColor ?? '#454545')}`,

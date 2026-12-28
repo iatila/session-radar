@@ -90,11 +90,17 @@ export type Conflict = {
   sessions: string[]
 }
 
+export type MonthRange = 'thisMonth' | 'lastMonth' | 'threeMonths'
+
+/** `from` is set when the records begin after the range does. */
+export type MonthSpend = { range: MonthRange; usd: number; from: string | null }
+
 export type Spend = {
   todayUsd: number
   weekUsd: number
   byProject: { project: string; usd: number }[]
   sessions: number
+  months: MonthSpend[]
   updatedAt: number | null
 }
 

@@ -42,6 +42,9 @@ import {
   shortPath,
   summarizeSpend,
   waitingKey,
+  OLDEST_MONTH_BACK,
+  monthStart,
+  summarizeMonths,
 } from './ledger'
 import {
   addItems,
@@ -118,6 +121,7 @@ const MINUTE_MS = 60_000
 const ACTIVE_PREFIX = 'active:'
 const PRUNE_EVERY_MS = 24 * 60 * MINUTE_MS
 const DAY_FOLDER = /^\d{4}-\d{2}-\d{2}$/
+const SPEND_DAYS_KEY = 'spendDays'
 // Spend records are the only history of past cost, so they outlive the messages.
 const LEDGER_KEEP_DAYS = 400
 // File times tick coarser than the clock; more than this would count a file
@@ -267,8 +271,8 @@ const waiters = atom(
 )
 const spendSummary = atom(
   { plugin: 'session-radar', key: 'spend' } as const,
-  { todayUsd: 0, weekUsd: 0, byProject: [], sessions: 0, updatedAt: null } as Spend,
-  { shape: 'spend-1' },
+  { todayUsd: 0, weekUsd: 0, byProject: [], sessions: 0, months: [], updatedAt: null } as Spend,
+  { shape: 'spend-2' },
 )
 const compose = atom({ plugin: 'session-radar', key: 'compose' } as const, null as string | null)
 const agentsSeen = atom(
@@ -355,7 +359,7 @@ const fmtCount = (n: number): string => {
 }
 
 const fmtUsd = (usd: number): string =>
-  usd >= 100 ? `$${usd.toFixed(0)}` : `$${usd.toFixed(2)}`
+  usd >= 100 ? `$${Math.round(usd).toLocaleString('en-US')}` : `$${usd.toFixed(2)}`
 
 const fmtDuration = (ms: number): string => {
   const s = Math.max(0, Math.round(ms / 1000))
@@ -735,6 +739,7 @@ async function scan($: EngineInterface, isForced: boolean): Promise<void> {
   if (!isForced && last !== null && now - last < REFRESH_MIN_GAP_MS) return
 
   const root = await configRoot($)
+  await followSession($)
   const [listed, registry, who] = await Promise.all([
     callListAgents($),
     root === null ? Promise.resolve([]) : readRegistry($, root),
@@ -894,6 +899,7 @@ async function refreshAll($: EngineInterface, isForced: boolean): Promise<void> 
 }
 
 type MyLedger = {
+  sessionId: string
   day: string
   baseUsd: number
   lastUsd: number
@@ -970,23 +976,25 @@ async function startLedgerDay(
   const path = ledgerPath(root, day, sessionId)
   const stored = (await $.fs.exists(path)) ? await readLedgerFile($, path) : null
   if (stored !== null) {
-    return { day, baseUsd: costUsd - stored.usd, lastUsd: costUsd, edits: stored.edits, waiting: null }
+    return { sessionId, day, baseUsd: costUsd - stored.usd, lastUsd: costUsd, edits: stored.edits, waiting: null }
   }
-  if (mine !== null) return { day, baseUsd: mine.lastUsd, lastUsd: costUsd, edits: [], waiting: null }
-  const startedAt = (await read($, usage)).startedAt
+  if (mine !== null) return { sessionId, day, baseUsd: mine.lastUsd, lastUsd: costUsd, edits: [], waiting: null }
+  const { startedAt } = await $.session.usage()
   const isStartedToday = startedAt !== null && dayKey(startedAt, offset) === day
 
-  return { day, baseUsd: isStartedToday ? 0 : costUsd, lastUsd: costUsd, edits: [], waiting: null }
+  return { sessionId, day, baseUsd: isStartedToday ? 0 : costUsd, lastUsd: costUsd, edits: [], waiting: null }
 }
 
 async function writeLedgerNow($: EngineInterface, change: LedgerChange): Promise<void> {
   const root = await configRoot($)
+  if (root === null) return
+  const sessionId = await followSession($)
   const who = await read($, identity)
-  if (root === null || who.sessionId === null) return
   const { now, day, offset } = await today($)
-  const costUsd = change.costUsd ?? (await read($, usage)).costUsd ?? mine?.lastUsd ?? 0
+  if (mine?.sessionId !== sessionId) mine = null
+  const costUsd = change.costUsd ?? (await $.session.usage()).cost?.usd ?? mine?.lastUsd ?? 0
   if (mine === null || mine.day !== day) {
-    mine = await startLedgerDay($, root, who.sessionId, day, costUsd, offset)
+    mine = await startLedgerDay($, root, sessionId, day, costUsd, offset)
   }
   mine = {
     ...mine,
@@ -1000,7 +1008,7 @@ async function writeLedgerNow($: EngineInterface, change: LedgerChange): Promise
   }
   const cwd = await $.session.cwd()
   const file: LedgerFile = {
-    sessionId: who.sessionId,
+    sessionId,
     name: who.name,
     title: who.title,
     cwd,
@@ -1011,7 +1019,7 @@ async function writeLedgerNow($: EngineInterface, change: LedgerChange): Promise
     waiting: mine.waiting,
     updatedAt: now,
   }
-  await $.fs.write(ledgerPath(root, day, who.sessionId), JSON.stringify(file))
+  await $.fs.write(ledgerPath(root, day, sessionId), JSON.stringify(file))
 }
 
 // Each write waits for the one before; a failed write is shown on the Spend
@@ -1039,12 +1047,47 @@ function background($: EngineInterface, label: string, work: Promise<unknown>): 
   })
 }
 
+async function ledgerDays($: EngineInterface, root: string): Promise<string[]> {
+  const dir = `${root}/${LEDGER_DIR}`
+  if (!(await $.fs.exists(dir))) return []
+
+  return (await $.fs.list(dir))
+    .filter(f => f.kind === 'dir' && DAY_FOLDER.test(f.name))
+    .map(f => f.name)
+    .sort()
+}
+
+const sumByDay = (ledgers: LedgerFile[]): Map<string, number> =>
+  ledgers.reduce((totals, l) => totals.set(l.day, (totals.get(l.day) ?? 0) + l.usd), new Map<string, number>())
+
+// A day older than the week is finished, so it is added up once and remembered:
+// months of records are not read again on every refresh.
+async function closedTotals($: EngineInterface, root: string, days: string[]): Promise<Map<string, number>> {
+  if (days.length === 0) return new Map()
+  const stored = await $.store.get(SPEND_DAYS_KEY)
+  const kept = new Map(
+    Object.entries(typeof stored === 'object' && stored !== null ? stored : {}).filter(
+      (e): e is [string, number] => typeof e[1] === 'number',
+    ),
+  )
+  const unread = days.filter(d => !kept.has(d))
+  const added = sumByDay(await readLedgers($, root, unread))
+  const totals = new Map(days.map(d => [d, kept.get(d) ?? added.get(d) ?? 0]))
+  if (unread.length > 0) await $.store.set(SPEND_DAYS_KEY, Object.fromEntries(totals))
+
+  return totals
+}
+
 async function refreshSpend($: EngineInterface): Promise<void> {
   const root = await configRoot($)
   if (root === null) return
   const { now, day, offset } = await today($)
-  const ledgers = await readLedgers($, root, lastDays(now, offset, WEEK_DAYS))
-  await update($, spendSummary, () => summarizeSpend(ledgers, day, now))
+  const week = lastDays(now, offset, WEEK_DAYS)
+  const [ledgers, days] = await Promise.all([readLedgers($, root, week), ledgerDays($, root)])
+  const start = monthStart(day, OLDEST_MONTH_BACK)
+  const closed = await closedTotals($, root, days.filter(d => d >= start && d < day && !week.includes(d)))
+  const months = summarizeMonths(new Map([...closed, ...sumByDay(ledgers)]), days[0] ?? null, day)
+  await update($, spendSummary, () => summarizeSpend(ledgers, day, now, months))
 }
 
 async function notify($: EngineInterface, text: string): Promise<void> {
@@ -1058,6 +1101,7 @@ async function watch($: EngineInterface): Promise<void> {
   const isFinishedEverywhere = settings.finishedNotices === FINISHED_EVERYWHERE
   const root = await configRoot($)
   if (root === null) return
+  await followSession($)
   const who = await read($, identity)
   const registry = await readRegistry($, root)
   const { now, day } = await today($)
@@ -1330,9 +1374,20 @@ async function isAsleep($: EngineInterface): Promise<boolean> {
 
 async function markActive($: EngineInterface, isBusy: boolean): Promise<void> {
   const at = await $.clock.now()
+  const sessionId = await followSession($)
   await update($, activity, () => ({ isBusy, at }))
-  const { sessionId } = await read($, identity)
-  if (sessionId !== null) background($, 'activity', $.store.set(`${ACTIVE_PREFIX}${sessionId}`, at))
+  background($, 'activity', $.store.set(`${ACTIVE_PREFIX}${sessionId}`, at))
+}
+
+// `/clear` and `/resume` carry the process on under another session id, with no
+// `session.start` and with `$.state` started over.
+async function followSession($: EngineInterface): Promise<string> {
+  const sessionId = await $.session.id()
+  if ((await read($, identity)).sessionId === sessionId) return sessionId
+  await update($, identity, who => ({ ...who, name: null, ref: null, title: null, sessionId }))
+  background($, 'activity', restoreActivity($, sessionId))
+
+  return sessionId
 }
 
 // A resumed session has been idle since its last turn, not since it reopened.
@@ -1551,13 +1606,12 @@ async function pruneHistory($: EngineInterface): Promise<void> {
     const seen = parsePresence(await $.fs.read(`${agents}/${name}`))
     if (seen !== null && Date.parse(seen.seenAt) < cutoff) await drop($, `${agents}/${presenceFile(seen.agent, seen.thread)}`)
   }
-  const ledger = `${root}/${LEDGER_DIR}`
-  if (!(await $.fs.exists(ledger))) return
   const oldest = dayKey(now - LEDGER_KEEP_DAYS * PRUNE_EVERY_MS, offset)
-  for (const entry of await $.fs.list(ledger)) {
-    if (entry.kind !== 'dir' || !DAY_FOLDER.test(entry.name) || entry.name >= oldest) continue
-    for (const name of await listFiles($, `${ledger}/${entry.name}`)) await drop($, `${ledger}/${entry.name}/${name}`)
-    await drop($, `${ledger}/${entry.name}`)
+  for (const day of await ledgerDays($, root)) {
+    if (day >= oldest) continue
+    const folder = `${root}/${LEDGER_DIR}/${day}`
+    for (const name of await listFiles($, folder)) await drop($, `${folder}/${name}`)
+    await drop($, folder)
   }
 }
 
@@ -1781,9 +1835,7 @@ export const register: Register = (on, options) => {
         'Session radar: open the pane, or `name`, `rename`, `peers`, `inbox`, `send <name|codex|antigravity> <text>`, `codex|antigravity inbox|status`, `setup [remove]`, `status on|off`, `notify on|off`',
       argumentHint: '[name|rename|peers|inbox|send|codex|antigravity|setup|status|notify]',
     })
-    const sessionId = await $.session.id()
-    await update($, identity, who => ({ ...who, sessionId }))
-    background($, 'activity', restoreActivity($, sessionId))
+    await followSession($)
     background($, 'settings', loadSettings($).then(() => saveBridgeSettings($)).then(() => pruneHistory($)))
     $.clock.every(PRUNE_EVERY_MS, () => background($, 'prune', pruneHistory($)))
     background($, 'start', refreshAll($, true).then(() => writeLedger($, {})))
@@ -2472,6 +2524,9 @@ export const register: Register = (on, options) => {
     )
 
     const topProject = costs.byProject[0]?.usd ?? 0
+    const monthLabels = { thisMonth: t('This month'), lastMonth: t('Last month'), threeMonths: t('Last 3 months') }
+    const dayFormat = new Intl.DateTimeFormat(language(), { day: 'numeric', month: 'short', timeZone: 'UTC' })
+    const fmtDay = (day: string): string => dayFormat.format(Date.parse(day))
     const spendCard = card(
       'spend',
       t('Spend'),
@@ -2521,8 +2576,23 @@ export const register: Register = (on, options) => {
             </Text>
           </Box>
         ))}
+        {costs.months.length > 0 && (
+          <Box flexDirection="column" marginTop={1}>
+            {costs.months.map(m => (
+              <Box key={`month:${m.range}`} flexDirection="row" justifyContent="space-between" gap={1}>
+                <Text size="footnote">
+                  {monthLabels[m.range]}
+                  {m.from === null ? null : <Text dimColor> · {t('from {date}', { date: fmtDay(m.from) })}</Text>}
+                </Text>
+                <Text size="footnote" tabular>
+                  {fmtUsd(m.usd)}
+                </Text>
+              </Box>
+            ))}
+          </Box>
+        )}
         <Text size="caption" dimColor>
-          {t('Counts sessions that run session-radar.')}
+          {t('Estimates. Counts sessions that run session-radar.')}
         </Text>
         {writeError && (
           <Text size="caption" color="warning" wrap="wrap">

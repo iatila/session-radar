@@ -71,8 +71,9 @@ feature. If the install rejects the hooks module, check `claude --version`.
 
   <img src="docs/inbox.png" width="700" alt="The Inbox card: a Claude session and Antigravity with one new message each, and an open conversation with Codex showing a review request, Codex's findings and a Reply button">
 - **Usage.** Context fill, 5-hour and 7-day rate limits, cost, turns, token mix
-  and tool counts for this session, plus spend today and over 7 days across
-  sessions.
+  and tool counts for this session, plus spend across sessions: today, the last
+  7 days, this month, last month and the last 3 months. Money figures are
+  Claude Code's own estimates, not a bill.
 - **Status line.** One line under the prompt:
 
 <img src="docs/statusline.png" alt="Status line: webshop-04, context 42 %, $4.67, 5h limit 23 %, 3 live sessions with 1 busy, 2 unread messages, 1 conflict">
@@ -144,7 +145,8 @@ so nothing invalid can be entered; for one that is not listed, use `/config`.
 - Spend, edits and waiting sessions are shared through one small file per
   session per day, `~/.claude/session-radar/ledger/<day>/<session id>.json`:
   cost, title, the question it waits on, and files edited within the conflict
-  window. Each session writes only its own file.
+  window. Each session writes only its own file. Days older than a week are
+  added up once and the totals kept in the plugin's own store.
 
 - Messages with Codex and Antigravity are one JSON file each in
   `~/.claude/session-radar/bridge/messages/`, checked every 5 seconds. The
@@ -177,6 +179,8 @@ on the next turn, without the messages.
 
 - The registry and transcript layout are Claude Code internals. If they
   change, titles and project groups fall back to peer names.
+- Monthly totals go back only as far as the records do. A range that the
+  records do not fully cover says from which day it counts.
 - Spend and conflicts only cover sessions that run session-radar. A session
   started before you installed it is included after it restarts.
 - Conflicts are a heuristic: two sessions touching the same file does not mean

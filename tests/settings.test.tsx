@@ -5,7 +5,7 @@ import type { On } from 'claude-code'
 import { createMessage, encodeMessage, parseMessage, pushChainLimit } from '../bridge/protocol.mjs'
 import { detectLanguage, translate } from '../hooks/i18n'
 import { SETTINGS, numberChoices, numberLabel } from '../hooks/settings'
-import { daysSince, mergeBySession } from '../hooks/ledger'
+import { daysSince, mergeBySession, monthStart, summarizeMonths } from '../hooks/ledger'
 import { writtenCandidates } from '../hooks/shell'
 import type { LedgerFile } from '../types'
 
@@ -46,6 +46,9 @@ type Host = {
   statuses: (string | undefined)[]
   context: number
   mtimes: Map<string, number>
+  sessionId: string
+  startedAt: number
+  costUsd: number
 }
 
 function host(on: On, context: number): Host {
@@ -59,6 +62,9 @@ function host(on: On, context: number): Host {
     statuses: [],
     context,
     mtimes: new Map(),
+    sessionId: SELF_ID,
+    startedAt: 0,
+    costUsd: 0,
   }
   const { files } = state
   on('command.register', () => ({ value: { command: 'radar' } }))
@@ -87,10 +93,13 @@ function host(on: On, context: number): Host {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: 'ok' }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', () => ({ value: SELF_ID }))
+  on('session.id', () => ({ value: state.sessionId }))
   on('session.cwd', () => ({ value: '/work/webshop' }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000, tokens: state.context }, rateLimits: [] } }))
+  on('session.usage', () => ({
+    value: { startedAt: state.startedAt, context: { window: 1_000_000, tokens: state.context }, rateLimits: [], cost: { usd: state.costUsd } },
+  }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.receive', (_, e) => ({ text: e.text }))
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? HOME : undefined }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '{}', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
@@ -355,6 +364,79 @@ test('yesterday is still read just after midnight, one entry per session', () =>
   expect(merged).toHaveLength(1)
   expect(merged[0]?.edits.map(e => e.file)).toEqual(['/old', '/new'])
   expect(merged[0]?.waiting).toBeNull()
+})
+
+test('a session cleared or resumed in the same process is recorded under its own id', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  mock.store(on)
+  const state = host(on, SMALL)
+  state.startedAt = NOON - HOUR
+  state.costUsd = 2
+  const usdOf = (id: string): unknown =>
+    (JSON.parse(state.files.get(`${HOME}/.claude/session-radar/ledger/2026-12-28/${id}.json`) ?? '{}') as { usd?: number }).usd
+  const measure = async (costUsd: number): Promise<void> => {
+    state.costUsd = costUsd
+    await $.session.measure({ context: { window: 1_000_000, tokens: SMALL }, rateLimits: [], cost: { usd: costUsd }, changed: [] })
+    await clock.settle()
+  }
+
+  await $.session.start(OPEN)
+  await clock.settle()
+  expect(usdOf(SELF_ID)).toBe(2)
+
+  state.sessionId = 'cleared'
+  state.startedAt = NOON
+  await measure(0.5)
+  expect(usdOf('cleared')).toBe(0.5)
+  expect(usdOf(SELF_ID)).toBe(2)
+
+  // Resumed on a later day: what it had already cost is not counted again.
+  state.sessionId = 'from-yesterday'
+  state.startedAt = NOON - 30 * HOUR
+  await measure(40)
+  await measure(41)
+  expect(usdOf('from-yesterday')).toBe(1)
+})
+
+test('months add up whole calendar months and say when the records start late', () => {
+  const totals = new Map([['2026-09-30', 100], ['2026-10-01', 1], ['2026-11-07', 2], ['2026-12-01', 4], ['2026-12-28', 8]])
+
+  expect(monthStart('2027-01-15', 2)).toBe('2026-11-01')
+  expect(summarizeMonths(totals, '2026-09-30', '2026-12-28')).toEqual([
+    { range: 'thisMonth', usd: 12, from: null },
+    { range: 'lastMonth', usd: 2, from: null },
+    { range: 'threeMonths', usd: 15, from: null },
+  ])
+  expect(summarizeMonths(new Map([['2026-12-07', 8]]), '2026-12-07', '2026-12-28')).toEqual([
+    { range: 'thisMonth', usd: 8, from: '2026-12-07' },
+    { range: 'threeMonths', usd: 8, from: '2026-12-07' },
+  ])
+})
+
+test('the Spend card shows this month, last month and three months', async ($, on) => {
+  const clock = mock.clock(on, { now: NOON })
+  mock.store(on)
+  const state = host(on, SMALL)
+  const record = (day: string, id: string, usd: number): void => {
+    state.files.set(
+      `${HOME}/.claude/session-radar/ledger/${day}/${id}.json`,
+      JSON.stringify({ sessionId: id, project: 'webshop', cwd: '/work/webshop', day, usd, edits: [], updatedAt: 1 }),
+    )
+  }
+  record('2026-11-07', 'a', 1200)
+  record('2026-12-02', 'b', 40)
+  record('2026-12-27', 'c', 2)
+
+  await $.session.start(OPEN)
+  await clock.settle()
+  await clock.advance(10_000)
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'tab:usage' })
+
+  for (const text of ['This month', '$42.00', 'Last month', 'Last 3 months', '$1,242', /from Nov 7/]) {
+    expect(await ui.find({ type: 'Text', text })).toBeTruthy()
+  }
+  await ui.unmount()
 })
 
 test('old read messages go at start; unread ones and a year of spend records stay', async ($, on) => {

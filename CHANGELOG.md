@@ -20,6 +20,9 @@ an existing setup is listed under **Changed**.
   replies follow the VS Code display language, or the **Language** setting:
   one for each VS Code language pack. The translations are machine-made. Text
   that agents read stays English.
+- **Monthly spend.** The Spend card adds this month, last month and the last 3
+  months. A range the records do not fully cover says from which day it counts,
+  and the figures are marked as estimates.
 - **Settings tab** in the pane (key `5`): every setting with its default, a mark
   on changed values and reset buttons. A value saved there holds for every
   session and goes over the one in `/config`.
@@ -29,11 +32,13 @@ an existing setup is listed under **Changed**.
 
 - **Keep history (days)**, 7 by default: older read messages and agent records
   are deleted. Unread messages are kept. Daily spend records are kept for 13
-  months.
+  months, so the monthly totals keep their history.
 - **Warn when sessions share a folder** can be turned off.
 
 ### Fixed
 
+- After `/clear` or `/resume` in the same window, the new conversation was not
+  followed: its cost was not recorded until a restart.
 - Files written by a shell command were invisible to conflict warnings.
 - Edits from before midnight were ignored just after it.
 - Daily spend records were never deleted; they now go after 13 months.

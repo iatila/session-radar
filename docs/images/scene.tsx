@@ -55,6 +55,7 @@ const PEER_MESSAGE =
 const TURN_SECONDS = [18, 34, 14, 52, 29, 24, 43, 26, 38, 33, 22, 61, 28, 35, 31]
 const TURNS = 31
 const TOOL_CALLS = { Bash: 42, Read: 31, Edit: 18, Grep: 9 }
+const OLDER_SPEND = [[9, 214.3], [13, 96.8], [22, 388.2], [33, 512.7], [41, 307.4], [55, 441.9], [70, 268.5]] as const
 
 const iso = (ms: number): string => new Date(ms).toISOString()
 const plain = (path: string): string => path.replace(/^[A-Za-z]:/, '').replace(/\\/g, '/')
@@ -78,6 +79,10 @@ function demoFiles(): Map<string, string> {
     ledger(0, id, { name, title, project, cwd, usd, edits: edits ? [{ file: '/work/webshop/cart.ts', at: NOW - 3 * MINUTE }] : [] })
   })
   ledger(2, 'session-11', { name: 'webshop-11', title: 'Earlier work', project: 'webshop', cwd: '/work/webshop', usd: EARLIER_USD })
+  // Older months, so the Spend card has something to add up.
+  for (const [daysAgo, usd] of OLDER_SPEND) {
+    ledger(daysAgo, `session-${daysAgo}d`, { project: 'webshop', cwd: '/work/webshop', usd })
+  }
   for (const { ago, isNew, ...m } of MESSAGES) {
     const message = createMessage({ ...m, project: '/work/webshop' }, NOW - ago * MINUTE, `${ago}abcdefgh`)
     files.set(`${RADAR}/bridge/messages/${message.id}.json`, encodeMessage(isNew ? message : advance(message, 'read')))
@@ -134,13 +139,12 @@ test('scene', async ($, on) => {
     switch (next.event) {
       case 'fs.exists':
         return { value: files.has(path) || inFolder.length > 0 }
-      case 'fs.list':
-        return {
-          value: inFolder
-            .map(k => k.slice(path.length + 1))
-            .filter(name => !name.includes('/'))
-            .map(name => ({ ...entry, name })),
-        }
+      case 'fs.list': {
+        const under = inFolder.map(k => k.slice(path.length + 1).split('/'))
+        const names = new Map(under.map(parts => [parts[0] ?? '', parts.length > 1 ? ('dir' as const) : ('file' as const)]))
+
+        return { value: [...names].map(([name, kind]) => ({ ...entry, name, kind })) }
+      }
       case 'fs.stat':
         return { value: entry }
       case 'fs.read':

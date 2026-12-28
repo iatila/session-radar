@@ -2,6 +2,7 @@ import type {
   Conflict,
   LedgerEdit,
   LedgerFile,
+  MonthSpend,
   PeerEdit,
   Spend,
   Waiting,
@@ -192,10 +193,39 @@ const toWaiting = (value: unknown): Waiting | null => {
     : null
 }
 
+/** The first day of the calendar month `back` months before the one `day` is in. */
+export const monthStart = (day: string, back: number): string =>
+  new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1 - back, 1)).toISOString().slice(0, 10)
+
+const MONTH_RANGES = [
+  { range: 'thisMonth', first: 0, last: 0 },
+  { range: 'lastMonth', first: 1, last: 1 },
+  { range: 'threeMonths', first: 2, last: 0 },
+] as const
+
+export const OLDEST_MONTH_BACK = 2
+
+// A range with no records at all is left out: it would read as nothing spent.
+export const summarizeMonths = (
+  totals: ReadonlyMap<string, number>,
+  firstDay: string | null,
+  today: string,
+): MonthSpend[] =>
+  MONTH_RANGES.flatMap(({ range, first, last }) => {
+    const start = monthStart(today, first)
+    const end = monthStart(today, last - 1)
+    if (firstDay === null || firstDay >= end) return []
+    let usd = 0
+    for (const [day, value] of totals) if (day >= start && day < end) usd += value
+
+    return [{ range, usd, from: firstDay > start ? firstDay : null }]
+  })
+
 export const summarizeSpend = (
   ledgers: LedgerFile[],
   today: string,
   now: number,
+  months: MonthSpend[] = [],
 ): Spend => {
   const projects = new Map<string, number>()
   let todayUsd = 0
@@ -216,6 +246,7 @@ export const summarizeSpend = (
       .map(([project, usd]) => ({ project, usd }))
       .sort((a, b) => b.usd - a.usd),
     sessions: sessions.size,
+    months,
     updatedAt: now,
   }
 }
